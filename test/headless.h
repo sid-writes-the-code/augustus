@@ -20,12 +20,27 @@ void headless_reset_random(void);
 void test_city_create(void);
 
 /**
+ * Creates a city by adding one block each month. The largest map has space for 60 blocks
+ */
+void test_city_create_large(int blocks);
+
+int test_city_count_figures(void);
+int test_city_count_buildings(void);
+
+/**
+ * Gets a checksum of everything in the city that goes into a saved game
+ */
+uint32_t test_city_checksum(void);
+
+/**
  * Advances the city by a number of months
  */
 void test_city_run(int months);
 
 int test_city_checksums(const char *expected_file, int update);
 int test_city_roundtrip(void);
+int test_benchmark(int blocks, int months_to_grow, int months, const char *save_as);
+int test_benchmark_saved_game(const char *filename, int months);
 int test_damaged_files(int part, int total_parts, int only_case);
 
 /**

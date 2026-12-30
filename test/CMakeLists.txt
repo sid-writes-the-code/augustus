@@ -17,6 +17,7 @@ add_executable(augustus_tests
     headless.c
     test_city.c
     test_damaged_files.c
+    benchmark.c
     ${ENGINE_FILES}
 )
 

@@ -25,7 +25,11 @@ static int usage(void)
         "  augustus_tests city <checksum file>           Check that the test city plays out as recorded\n"
         "  augustus_tests city-update <checksum file>    Record how the test city plays out\n"
         "  augustus_tests roundtrip                      Check that saving and loading keeps the city intact\n"
-        "  augustus_tests damaged <part> <parts> [case]  Load damaged files, or only one of the cases\n");
+        "  augustus_tests damaged <part> <parts> [case]  Load damaged files, or only one of the cases\n"
+        "  augustus_tests benchmark <blocks> <months to grow> <months> [saved game]\n"
+        "                                                Measure how fast a large city runs, and optionally save it\n"
+        "  augustus_tests benchmark-saved-game <file> <months>\n"
+        "                                                Measure how fast a saved game runs\n");
     return 2;
 }
 
@@ -47,6 +51,12 @@ int main(int argc, char **argv)
     } else if (strcmp(test, "damaged") == 0 && (argc == 4 || argc == 5)) {
         headless_init();
         return test_damaged_files(atoi(argv[2]), atoi(argv[3]), argc == 5 ? atoi(argv[4]) : -1) ? 0 : 1;
+    } else if (strcmp(test, "benchmark") == 0 && (argc == 5 || argc == 6)) {
+        headless_init();
+        return test_benchmark(atoi(argv[2]), atoi(argv[3]), atoi(argv[4]), argc == 6 ? argv[5] : 0) ? 0 : 1;
+    } else if (strcmp(test, "benchmark-saved-game") == 0 && argc == 4) {
+        headless_init();
+        return test_benchmark_saved_game(argv[2], atoi(argv[3])) ? 0 : 1;
     }
     return usage();
 }
