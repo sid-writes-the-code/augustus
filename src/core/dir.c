@@ -2,6 +2,7 @@
 
 #include "core/config.h"
 #include "core/file.h"
+#include "core/log.h"
 #include "core/string.h"
 #include "platform/file_manager.h"
 
@@ -17,12 +18,23 @@ static struct {
     char current_dir[FILE_NAME_MAX];
 } data;
 
-static void allocate_listing_files(int min, int max)
+static int allocate_listing_files(int min, int max)
 {
-    for (int i = min; i < max; i++) {
-        data.listing.files[i].name = malloc(FILE_NAME_MAX * sizeof(char));
-        data.listing.files[i].name[0] = 0;
+    dir_entry *files = realloc(data.listing.files, max * sizeof(dir_entry));
+    if (!files) {
+        return 0;
     }
+    data.listing.files = files;
+    for (int i = min; i < max; i++) {
+        files[i].name = malloc(FILE_NAME_MAX * sizeof(char));
+        if (!files[i].name) {
+            return 0;
+        }
+        files[i].name[0] = 0;
+        files[i].modified_time = 0;
+        data.max_files = i + 1;
+    }
+    return 1;
 }
 
 static void clear_dir_listing(void)
@@ -30,24 +42,13 @@ static void clear_dir_listing(void)
     data.listing.num_files = 0;
     data.current_dir[0] = 0;
     if (data.max_files <= 0) {
-        data.listing.files = (dir_entry *) malloc(BASE_MAX_FILES * sizeof(dir_entry));
         allocate_listing_files(0, BASE_MAX_FILES);
-        data.max_files = BASE_MAX_FILES;
     } else {
         for (int i = 0; i < data.max_files; i++) {
             data.listing.files[i].name[0] = 0;
             data.listing.files[i].modified_time = 0;
         }
     }
-}
-
-static void expand_dir_listing(void)
-{
-    int old_max_files = data.max_files;
-
-    data.max_files = 2 * old_max_files;
-    data.listing.files = (dir_entry *) realloc(data.listing.files, data.max_files * sizeof(dir_entry));
-    allocate_listing_files(old_max_files, data.max_files);
 }
 
 static int compare_lower(const void *va, const void *vb)
@@ -61,7 +62,11 @@ static int compare_lower(const void *va, const void *vb)
 static int add_to_listing(const char *filename, long modified_time)
 {
     if (data.listing.num_files >= data.max_files) {
-        expand_dir_listing();
+        allocate_listing_files(data.max_files, data.max_files > 0 ? 2 * data.max_files : BASE_MAX_FILES);
+        if (data.listing.num_files >= data.max_files) {
+            log_error("Not enough memory to list all files", 0, 0);
+            return LIST_MATCH; // stops the listing
+        }
     }
     snprintf(data.listing.files[data.listing.num_files].name, FILE_NAME_MAX, "%s", filename);
     data.listing.files[data.listing.num_files].modified_time = modified_time;

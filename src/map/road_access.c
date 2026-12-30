@@ -75,14 +75,14 @@ void map_update_granary_internal_roads(const building *b)
 int map_has_road_access_warehouse(int x, int y, map_point *road)
 {
     building *warehouse = building_main(building_get(map_building_at(map_grid_offset(x, y))));
+    if (!warehouse) {
+        return 0; //unable to map the building
+    }
     int rx = x = (warehouse->x);
     int ry = y = (warehouse->y);
     int glp = config_get(CONFIG_GP_CH_GLOBAL_LABOUR);
     int valid_terrain = glp ? TERRAIN_ROAD | TERRAIN_HIGHWAY | TERRAIN_ACCESS_RAMP : TERRAIN_ROAD | TERRAIN_ACCESS_RAMP;
     int has_road = 0;
-    if (!warehouse) {
-        return 0; //unable to map the building
-    }
     // Check the 4 non-diagonal adjacent tiles for a 1x1 warehouse
     if (map_terrain_is(map_grid_offset(x, y - 1), valid_terrain) &&
         (!building_type_is_roadblock(building_get(map_building_at(map_grid_offset(x, y - 1)))->type) || glp)) {

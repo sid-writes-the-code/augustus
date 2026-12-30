@@ -338,6 +338,7 @@ static void create_full_city_screenshot(void)
         log_info("Saved full city screenshot:", filename, 0);
         show_saved_notice(filename);
     }
+    free(canvas);
     image_free();
     window_invalidate();
 }
@@ -376,6 +377,7 @@ static void create_minimap_screenshot(void)
         log_info("Saved city map screenshot:", filename, 0);
         show_saved_notice(filename);
     }
+    free(canvas);
     image_free();
     window_invalidate();
 }

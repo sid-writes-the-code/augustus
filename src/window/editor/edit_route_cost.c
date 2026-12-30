@@ -99,7 +99,7 @@ static void draw_foreground(void)
     large_label_draw(cost_button[0].x, cost_button[0].y, cost_button[0].width / BLOCK_SIZE, data.focus_button_id == 1);
     text_draw_centered(translation_for(TR_EMPIRE_ROUTE_COST), cost_button[0].x, cost_button[0].y + 8,
             cost_button[0].width / 2, FONT_NORMAL_GREEN, COLOR_MASK_NONE);
-    const uint8_t cost_text[32] = "";
+    uint8_t cost_text[32] = "";
     snprintf((char *) cost_text, 32, "%i %s", full->trade_route_cost, lang_get_string(6, 0));
     text_draw_centered(cost_text, cost_button[0].x + cost_button[0].width / 2, cost_button[0].y + 8,
         cost_button[0].width / 2, FONT_NORMAL_GREEN, COLOR_MASK_NONE);

@@ -318,9 +318,10 @@ static void read_index_entry(buffer *buf, image *img, image_draw_data *draw_data
     if (has_top && img->is_isometric) {
         img->top = malloc(sizeof(image));
         if (!img->top) {
-            log_error("Not enough memory to add animations. The game will probably crash.", 0, 0);
+            log_error("Not enough memory to add image tops.", 0, 0);
+        } else {
+            memset(img->top, 0, sizeof(image));
         }
-        memset(img->top, 0, sizeof(image));
     }
     buffer_skip(buf, 2);
     draw_data->bitmap_id = buffer_read_u8(buf);
@@ -627,6 +628,9 @@ static void make_plain_fonts_white(const image *img_info, const image_atlas_data
 
 static void free_draw_data(image_draw_data *draw_datas, int entries)
 {
+    if (!draw_datas) {
+        return;
+    }
     for (int i = 0; i < entries; i++) {
         free(draw_datas[i].buffer);
     }

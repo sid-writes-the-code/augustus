@@ -1604,7 +1604,7 @@ void scenario_events_parameter_data_get_display_string_for_value(parameter_type 
             if (scenario_custom_variable_exists(value)) {
                 const uint8_t *text = scenario_custom_variable_get_name(value);
                 if (text) {
-                    result_text = string_copy(text, result_text, maxlength);
+                    string_copy(text, result_text, maxlength);
                 }
             }
             return;
@@ -1620,7 +1620,7 @@ void scenario_events_parameter_data_get_display_string_for_value(parameter_type 
             if (message) {
                 if (message->linked_uid) {
                     const uint8_t *text = message->linked_uid->text;
-                    result_text = string_copy(text, result_text, maxlength);
+                    string_copy(text, result_text, maxlength);
                 }
             }
             return;
@@ -1631,7 +1631,7 @@ void scenario_events_parameter_data_get_display_string_for_value(parameter_type 
             if (city_id) {
                 empire_city *city = empire_city_get(city_id);
                 const uint8_t *text = empire_city_get_name(city);
-                result_text = string_copy(text, result_text, maxlength);
+                string_copy(text, result_text, maxlength);
             }
             return;
         }
@@ -1641,7 +1641,7 @@ void scenario_events_parameter_data_get_display_string_for_value(parameter_type 
             empire_city *city = empire_city_get(value);
             if (city) {
                 const uint8_t *text = empire_city_get_name(city);
-                result_text = string_copy(text, result_text, maxlength);
+                string_copy(text, result_text, maxlength);
             }
             return;
         }
@@ -1649,31 +1649,31 @@ void scenario_events_parameter_data_get_display_string_for_value(parameter_type 
         case PARAMETER_TYPE_RESOURCE_ALL:
         {
             const uint8_t *text = resource_get_data(value)->text;
-            result_text = string_copy(text, result_text, maxlength);
+            string_copy(text, result_text, maxlength);
             return;
         }
         case PARAMETER_TYPE_FORMULA:
         {
             const uint8_t *formula_string = scenario_formula_get_string(value);
             if (formula_string) {
-                result_text = string_copy(formula_string, result_text, maxlength);
+                string_copy(formula_string, result_text, maxlength);
             }
             return;
         }
         case PARAMETER_TYPE_ROUTE_RESOURCE:
         {
             if (RESOURCE_MIN < value && value < RESOURCE_MAX) {
-                result_text = string_copy(translation_for(TR_PARAMETER_VALUE_NONE), result_text, maxlength);
+                string_copy(translation_for(TR_PARAMETER_VALUE_NONE), result_text, maxlength);
                 return;
             }
             const uint8_t *text = window_editor_select_city_trade_route_show_get_selected_name(value);
-            result_text = string_copy(text, result_text, maxlength);
+            string_copy(text, result_text, maxlength);
             return;
         }
         case PARAMETER_TYPE_RESOURCE_MONUMENT:
         {
             const uint8_t *text = value == ARCHITECTS ? translation_for(TR_RESOURCE_ARCHITECTS) : resource_get_data(value)->text;
-            result_text = string_copy(text, result_text, maxlength);
+            string_copy(text, result_text, maxlength);
             return;
         }
         case PARAMETER_TYPE_CUSTOM_TEXT:
@@ -1682,7 +1682,7 @@ void scenario_events_parameter_data_get_display_string_for_value(parameter_type 
             // for decisions the parameter holds the scenario text id of the stem so it's the same as custom texts
             const uint8_t *text_string = scenario_text_get_text(value);
             if (text_string) {
-                result_text = string_copy(text_string, result_text, maxlength);
+                string_copy(text_string, result_text, maxlength);
             }
             return;
         }
@@ -1700,7 +1700,7 @@ void scenario_events_parameter_data_get_display_string_for_value(parameter_type 
                     }
                 }
             }
-            result_text = string_copy(text, result_text, maxlength);
+            string_copy(text, result_text, maxlength);
             return;
         }
         default:
@@ -1708,7 +1708,7 @@ void scenario_events_parameter_data_get_display_string_for_value(parameter_type 
             special_attribute_mapping_t *attribute = scenario_events_parameter_data_get_attribute_mapping_by_value(type, value);
             if (attribute) {
                 const uint8_t *text = scenario_events_parameter_data_get_display_string(attribute);
-                result_text = string_copy(text, result_text, maxlength);
+                string_copy(text, result_text, maxlength);
             }
             return;
         }
@@ -1718,7 +1718,7 @@ void scenario_events_parameter_data_get_display_string_for_value(parameter_type 
 static uint8_t *append_text(const uint8_t *text_to_append, uint8_t *result_text, int *maxlength)
 {
     int text_length = string_length(text_to_append);
-    result_text = string_copy(text_to_append, result_text, *maxlength);
+    string_copy(text_to_append, result_text, *maxlength);
     *maxlength -= text_length;
     return result_text;
 }
