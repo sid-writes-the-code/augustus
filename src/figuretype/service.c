@@ -246,52 +246,48 @@ void figure_tavern_action(figure *f)
     }
 }
 
+static enum {
+    PLAGUE_UNKNOWN,
+    PLAGUE_NONE,
+    PLAGUE_PRESENT
+} plague_status;
+
+void figure_service_reset_plague_status(void)
+{
+    plague_status = PLAGUE_UNKNOWN;
+}
+
+static int has_plagued_building_of_type(building_type type)
+{
+    for (const building *b = building_first_of_type(type); b; b = b->next_of_type) {
+        if (b->has_plague) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// Every doctor asks this on every tick, so the buildings are only searched once per tick
+static int city_has_plagued_buildings(void)
+{
+    if (plague_status == PLAGUE_UNKNOWN) {
+        plague_status = has_plagued_building_of_type(BUILDING_DOCK) ||
+            has_plagued_building_of_type(BUILDING_WAREHOUSE) ||
+            has_plagued_building_of_type(BUILDING_GRANARY) ? PLAGUE_PRESENT : PLAGUE_NONE;
+        for (building_type type = BUILDING_HOUSE_SMALL_TENT;
+            type <= BUILDING_HOUSE_LUXURY_PALACE && plague_status == PLAGUE_NONE; type++) {
+            if (has_plagued_building_of_type(type)) {
+                plague_status = PLAGUE_PRESENT;
+            }
+        }
+    }
+    return plague_status == PLAGUE_PRESENT;
+}
+
 static int fight_plague(figure *f, int force)
 {
-    int building_with_plague_id = 0;
-
-    // Find in houses
-    for (building_type type = BUILDING_HOUSE_SMALL_TENT; type <= BUILDING_HOUSE_LUXURY_PALACE; type++) {
-        for (building *house = building_first_of_type(type); house; house = house->next_of_type) {
-            if (house->has_plague) {
-                building_with_plague_id = house->id;
-                break;
-            }
-        }
-    }
-
-    // If no houses, find in docks
-    if (!building_with_plague_id) {
-        for (building *dock = building_first_of_type(BUILDING_DOCK); dock; dock = dock->next_of_type) {
-            if (dock->has_plague) {
-                building_with_plague_id = dock->id;
-                break;
-            }
-        }
-    }
-
-    // If no docks, find in warehouses
-    if (!building_with_plague_id) {
-        for (building *warehouse = building_first_of_type(BUILDING_WAREHOUSE); warehouse; warehouse = warehouse->next_of_type) {
-            if (warehouse->has_plague) {
-                building_with_plague_id = warehouse->id;
-                break;
-            }
-        }
-
-        // If no warehouse, find in granaries
-        if (!building_with_plague_id) {
-            for (building *granary = building_first_of_type(BUILDING_GRANARY); granary; granary = granary->next_of_type) {
-                if (granary->has_plague) {
-                    building_with_plague_id = granary->id;
-                    break;
-                }
-            }
-        }
-    }
-
     // No plague in buildings
-    if (!building_with_plague_id) {
+    if (!city_has_plagued_buildings()) {
         return 0;
     }
 
@@ -311,7 +307,7 @@ static int fight_plague(figure *f, int force)
         return 0;
     }
     int distance;
-    building_with_plague_id = city_buildings_get_closest_plague(f->x, f->y, &distance);
+    int building_with_plague_id = city_buildings_get_closest_plague(f->x, f->y, &distance);
     if (building_with_plague_id > 0 && distance <= 25) {
         building *building_with_plague = building_get(building_with_plague_id);
         f->wait_ticks_missile = 0;

@@ -21,6 +21,11 @@ void figure_tavern_action(figure* f);
 
 void figure_doctor_action(figure *f);
 
+/**
+ * Makes the doctors look for buildings with plague again. Must be called before the figures act in each tick
+ */
+void figure_service_reset_plague_status(void);
+
 void figure_missionary_action(figure *f);
 
 void figure_patrician_action(figure *f);
