@@ -1044,7 +1044,7 @@ static void savegame_load_from_state(savegame_state *state, savegame_version_t v
         } else {
             trade_history_clear_state();
         }
-    } else {
+    } else if (state->trade_route_limit && state->trade_route_traded) {
         trade_routes_migrate_to_buys_sells(state->trade_route_limit, state->trade_route_traded, version);
         trade_history_clear_state();
     }
@@ -1442,6 +1442,10 @@ int game_file_io_read_scenario_from_buffer(buffer *buf)
     if (!load_scenario_from_buffer(buf)) {
         return 0;
     }
+    if (!scenario_map_data_is_valid(scenario_data.state.scenario, scenario_data.version)) {
+        log_error("The scenario is damaged: invalid map size or climate", 0, 0);
+        return 0;
+    }
     scenario_load_from_state(&scenario_data.state, scenario_data.version);
     return 1;
 }
@@ -1450,6 +1454,10 @@ int game_file_io_read_scenario(const char *filename)
 {
     log_info("Loading scenario", filename, 0);
     if (!load_scenario_to_buffers(filename)) {
+        return 0;
+    }
+    if (!scenario_map_data_is_valid(scenario_data.state.scenario, scenario_data.version)) {
+        log_error("The scenario is damaged: invalid map size or climate", 0, 0);
         return 0;
     }
     scenario_load_from_state(&scenario_data.state, scenario_data.version);
@@ -1509,6 +1517,9 @@ static void set_viewport(int *x, int *y, int *width, int *height)
 static int read_scenario_info(saved_game_info *info)
 {
     const scenario_state *state = &scenario_data.state;
+    if (!scenario_map_data_is_valid(state->scenario, scenario_data.version)) {
+        return SAVEGAME_STATUS_INVALID;
+    }
 
     scenario_description_from_buffer(state->scenario, info->description, scenario_data.version);
     info->image_id = scenario_image_id_from_buffer(state->scenario, scenario_data.version);
@@ -1750,6 +1761,16 @@ static int get_savegame_versions(FILE *fp, savegame_version_t *save_version, res
     return 1;
 }
 
+static int savegame_map_data_is_valid(savegame_version_t version)
+{
+    const savegame_state *state = &savegame_data.state;
+    scenario_version_t scenario_version = save_version_to_scenario_version(version, state->scenario_version);
+    if (state->scenario_version) {
+        buffer_reset(state->scenario_version); // It is read again when the game is loaded
+    }
+    return scenario_map_data_is_valid(state->scenario, scenario_version);
+}
+
 int game_file_io_read_save_game_from_buffer(buffer *buf)
 {
     int result = 0;
@@ -1765,7 +1786,7 @@ int game_file_io_read_save_game_from_buffer(buffer *buf)
         init_savegame_data(save_version);
         result = savegame_read_from_buffer(buf, save_version);
     }
-    if (!result) {
+    if (!result || !savegame_map_data_is_valid(save_version)) {
         log_error("Unable to load game, incompatible savefile.", 0, 0);
         return FILE_LOAD_WRONG_FILE_FORMAT;
     }
@@ -1800,7 +1821,7 @@ int game_file_io_read_saved_game(const char *filename, int offset)
         result = savegame_read_from_file(fp, save_version);
     }
     file_close(fp);
-    if (!result) {
+    if (!result || !savegame_map_data_is_valid(save_version)) {
         log_error("Unable to load game, incompatible savefile.", 0, 0);
         return FILE_LOAD_WRONG_FILE_FORMAT;
     }
@@ -1891,6 +1912,9 @@ static savegame_load_status savegame_read_file_info(saved_game_info *info, saveg
 {
     const savegame_state *state = &savegame_data.state;
     scenario_version_t scenario_version = save_version_to_scenario_version(version, state->scenario_version);
+    if (!scenario_map_data_is_valid(state->scenario, scenario_version)) {
+        return SAVEGAME_STATUS_INVALID;
+    }
 
     city_data_load_basic_info(state->city_data, &info->population, &info->treasury,
         &minimap_data.caravanserai_id, version);

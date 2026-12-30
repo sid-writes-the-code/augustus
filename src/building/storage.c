@@ -636,6 +636,10 @@ void building_storage_load_state(buffer *buf, int version)
 
             for (int r = 0; r < num_resources; r++) {
                 int remapped = resource_remap(r);
+                if (remapped >= RESOURCE_MAX) {
+                    buffer_skip(buf, 2);
+                    continue;
+                }
                 s->storage.resource_state[remapped].state = buffer_read_u8(buf);
                 if (version <= SAVE_GAME_LAST_U16_GRIDS) {
                     s->storage.resource_state[remapped].state = states_remap(s->storage.resource_state[remapped].state);
@@ -689,7 +693,9 @@ void building_storage_load_state(buffer *buf, int version)
         for (int r = 0; r < num_resources; r++) {
             int remapped = resource_remap(r);
             uint8_t legacy = buffer_read_u8(buf);
-            decode_legacy_storage_state(legacy, &s->storage.resource_state[remapped]);
+            if (remapped < RESOURCE_MAX) {
+                decode_legacy_storage_state(legacy, &s->storage.resource_state[remapped]);
+            }
         }
 
         if (!includes_storage_size) {

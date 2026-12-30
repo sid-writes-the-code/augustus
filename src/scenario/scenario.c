@@ -8,12 +8,14 @@
 #include "game/difficulty.h"
 #include "game/save_version.h"
 #include "game/settings.h"
+#include "map/grid.h"
 #include "scenario/allowed_building.h"
 #include "scenario/custom_variable.h"
 #include "scenario/data.h"
 #include "scenario/demand_change.h"
 #include "scenario/invasion.h"
 #include "scenario/price_change.h"
+#include "scenario/property.h"
 #include "scenario/request.h"
 
 #include <string.h>
@@ -717,6 +719,20 @@ void scenario_map_data_from_buffer(buffer *buf, int *width, int *height, int *gr
     *height = buffer_read_i32(buf);
     *grid_start = buffer_read_i32(buf);
     *grid_border_size = buffer_read_i32(buf);
+}
+
+int scenario_map_data_is_valid(buffer *buf, int version)
+{
+    int width, height, grid_start, grid_border_size;
+    scenario_map_data_from_buffer(buf, &width, &height, &grid_start, &grid_border_size, version);
+    int climate = scenario_climate_from_buffer(buf, version);
+    buffer_reset(buf);
+    // Check the sizes first, so that the sums below can't overflow
+    return width > 0 && width <= GRID_SIZE && height > 0 && height <= GRID_SIZE &&
+        grid_border_size == GRID_SIZE - width &&
+        grid_start >= 0 && grid_start < GRID_SIZE * GRID_SIZE &&
+        grid_start / GRID_SIZE + height <= GRID_SIZE && grid_start % GRID_SIZE + width <= GRID_SIZE &&
+        climate >= CLIMATE_CENTRAL && climate <= CLIMATE_DESERT;
 }
 
 void scenario_settings_init(void)

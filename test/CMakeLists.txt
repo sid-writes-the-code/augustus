@@ -37,9 +37,11 @@ set_source_files_properties(${PROJECT_SOURCE_DIR}/src/core/image.c
 set_source_files_properties(${PROJECT_SOURCE_DIR}/src/assets/assets.c
     PROPERTIES COMPILE_DEFINITIONS "assets_get_group_id=engine_assets_get_group_id;assets_get_image_id=engine_assets_get_image_id")
 
-# Let the tests damage files while the game reads them
+# Let the tests damage files while the game reads them. Some systems turn on _FORTIFY_SOURCE by default,
+# which replaces fread() before it reaches the tests
 set_source_files_properties(${PROJECT_SOURCE_DIR}/src/game/file_io.c
-    PROPERTIES COMPILE_DEFINITIONS "fread=test_fread;zlib_helper_decompress=test_zlib_decompress")
+    PROPERTIES COMPILE_DEFINITIONS "fread=test_fread;zlib_helper_decompress=test_zlib_decompress"
+    COMPILE_OPTIONS "-U_FORTIFY_SOURCE")
 
 if(TEST_SANITIZERS)
     target_compile_options(augustus_tests PRIVATE -g -fno-omit-frame-pointer -fsanitize=address,undefined
