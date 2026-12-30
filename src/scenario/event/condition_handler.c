@@ -159,6 +159,11 @@ void scenario_condition_group_load_state(buffer *buf, scenario_condition_group_t
     *link_id = buffer_read_u32(buf);
     group->type = buffer_read_u8(buf);
     unsigned int total_conditions = buffer_read_u32(buf);
+    size_t max_conditions = buffer_count_records(buf, CONDITION_STRUCT_SIZE);
+    if (total_conditions > max_conditions) {
+        log_error("The file is damaged: invalid number of conditions", 0, total_conditions);
+        total_conditions = (unsigned int) max_conditions;
+    }
     if (!array_init(group->conditions, CONDITION_GROUP_ITEMS_ARRAY_SIZE_STEP, 0, condition_in_use) ||
         !array_expand(group->conditions, total_conditions)) {
         log_error("Unable to create condition group array. The game will now crash.", 0, 0);

@@ -28,7 +28,7 @@
 #define ORIGINAL_BUFFER_SIZE_PER_FORMATION 128
 #define BUFFER_SIZE_FOR_10_LEGIONS 128
 #define CURRENT_BUFFER_SIZE_PER_FORMATION 256
-#define MAX_LEGIONS_REGALIA 20 + 1 // +1 to keep indexing simple with 1 start
+#define MAX_LEGIONS_REGALIA (20 + 1) // +1 to keep indexing simple with 1 start
 
 static array(formation) formations;
 static struct {
@@ -93,7 +93,7 @@ int formation_assign_available_legion_regalia(formation *m, int preferred_regali
 void formation_release_legion_regalia(formation *m)
 {
     int regalia_id = m->legion_id;
-    if (regalia_id > 0 && regalia_id <= MAX_LEGIONS_REGALIA) {
+    if (regalia_id > 0 && regalia_id < MAX_LEGIONS_REGALIA) {
         available_regalia[regalia_id] = 1; //mark regalia as available again
     }
 }
@@ -207,7 +207,7 @@ int formation_create_enemy(figure_type type, int x, int y, int layout, int orien
 
 formation *formation_get(int formation_id)
 {
-    return array_item(formations, formation_id);
+    return array_item_or_first(formations, formation_id);
 }
 
 int formation_count(void)
@@ -975,17 +975,17 @@ void formations_load_state(buffer *buf, buffer *totals, int version)
     data.selected_formation = 0;
 
     int formation_buf_size = ORIGINAL_BUFFER_SIZE_PER_FORMATION;
-    size_t buf_size = buf->size;
     if (version <= SAVE_GAME_LAST_10_LEGIONS_MAX) {
         formation_buf_size = BUFFER_SIZE_FOR_10_LEGIONS;
     }
     if (version > SAVE_GAME_LAST_STATIC_VERSION) {
         formation_buf_size = buffer_read_i32(buf);
-        buf_size -= 4;
     }
 
-
-    int formations_to_load = (int) buf_size / formation_buf_size;
+    int formations_to_load = (int) buffer_count_records(buf, formation_buf_size);
+    if (!formations_to_load) {
+        formations_to_load = 1; // The first formation must always exist
+    }
 
     if (!array_init(formations, FORMATION_ARRAY_SIZE_STEP, initialize_new_formation, formation_in_use) ||
         !array_expand(formations, formations_to_load)) {

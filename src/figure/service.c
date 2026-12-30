@@ -248,7 +248,7 @@ static void tourist_spend(building *b, figure *f)
     if (b->type == BUILDING_HIPPODROME) {
         b = building_main(b);
     }
-    for (int i = 0; i <= 12; ++i) {
+    for (int i = 0; i < 12; ++i) {
         if (f->tourist.visited_building_type_ids[i]) {
             if (f->tourist.visited_building_type_ids[i] == b->type) {
                 if (f->tourist.ticks_since_last_visited_id[i] >= TOURISM_COOLDOWN) {

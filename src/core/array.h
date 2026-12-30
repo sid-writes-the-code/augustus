@@ -156,6 +156,18 @@ struct { \
 )
 
 /**
+ * Gets the array item at the specified position, or the first item if the position is outside of the array's memory.
+ * Use this for positions which come from a file, as those can be wrong if the file is damaged.
+ * @param a The array structure, which must have been initiated
+ * @param position The position to fetch
+ * @return A pointer to the item at the requested position, or to the first item
+ */
+#define array_item_or_first(a, position) \
+( \
+    array_item(a, ((unsigned int) (position) >> (a).bit_offset) < (a).blocks ? (unsigned int) (position) : 0) \
+)
+
+/**
  * Returns the first item of the array, or 0 if the array has no items
  * @param a The array structure
  * @return A pointer to the first item of the array, or 0 if the array has no items

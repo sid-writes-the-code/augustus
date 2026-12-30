@@ -235,7 +235,7 @@ void scenario_request_dispatch(int id)
 
 const scenario_request *scenario_request_get(int id)
 {
-    return array_item(requests, id);
+    return array_item_or_first(requests, id);
 }
 
 void scenario_request_update(const scenario_request *request)

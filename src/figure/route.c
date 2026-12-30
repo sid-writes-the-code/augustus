@@ -28,7 +28,6 @@ void figure_route_clear_all(void)
     array_foreach(paths, path) {
         free(path->directions);
         path->directions = 0;
-        path->directions = 0;
         path->total_directions = 0;
         path->current_step = 0;
         path->same_direction_count = 0;
@@ -166,7 +165,7 @@ void figure_route_add(figure *f)
 void figure_route_remove(figure *f)
 {
     if (f->routing_path_id > 0) {
-        figure_path_data *path = array_item(paths, f->routing_path_id);
+        figure_path_data *path = array_item_or_first(paths, f->routing_path_id);
         if (path->figure_id == f->id) {
             path->figure_id = 0;
             free(path->directions);
@@ -182,7 +181,7 @@ void figure_route_remove(figure *f)
 
 int figure_route_get_current_direction(int path_id)
 {
-    figure_path_data *path = array_item(paths, path_id);
+    figure_path_data *path = array_item_or_first(paths, path_id);
     if (path->current_step >= path->total_directions) {
         return 8;
     }
@@ -191,7 +190,7 @@ int figure_route_get_current_direction(int path_id)
 
 void figure_route_advance_tile(int path_id)
 {
-    figure_path_data *path = array_item(paths, path_id);
+    figure_path_data *path = array_item_or_first(paths, path_id);
 
     if (path->current_step >= path->total_directions) {
         return;
@@ -248,7 +247,7 @@ static int convert_old_directions_to_new_format(figure_path_data *path, const ui
     unsigned int total_direction_changes = 0;
     uint8_t current_count = 0;
 
-    for (unsigned int index = 0; index < f->routing_path_length; index++) {
+    for (unsigned int index = 0; index < f->routing_path_length && index < MAX_ORIGINAL_PATH_LENGTH; index++) {
         if (directions[index] != current_direction || current_count == ROUTING_PATH_DIRECTION_COUNT_BIT_MASK) {
             new_directions[total_direction_changes] = (directions[index] << ROUTING_PATH_DIRECTION_BIT_OFFSET);
             total_direction_changes++;
@@ -303,10 +302,17 @@ void figure_route_load_state(buffer *figures, buffer *buf_paths, int version)
 {
     unsigned int elements_to_load;
 
+    figure_route_clear_all();
+
     if (version <= SAVE_GAME_LAST_STATIC_PATHS_AND_ROUTES) {
         elements_to_load = (unsigned int) buf_paths->size / MAX_ORIGINAL_PATH_LENGTH;
     } else {
         elements_to_load = buffer_read_u32(buf_paths);
+        // Every path takes at least the space of its number of directions
+        size_t max_elements = buffer_count_records(buf_paths, sizeof(uint32_t));
+        if (elements_to_load > max_elements) {
+            elements_to_load = (unsigned int) max_elements;
+        }
     }
 
     if (!array_init(paths, ARRAY_SIZE_STEP, create_new_path, path_is_used) ||
@@ -333,6 +339,10 @@ void figure_route_load_state(buffer *figures, buffer *buf_paths, int version)
         } else {
             path->figure_id = buffer_read_u32(figures);
             path->total_directions = buffer_read_u32(buf_paths);
+            size_t max_directions = buffer_count_records(buf_paths, sizeof(uint8_t));
+            if (path->total_directions > max_directions) {
+                path->total_directions = (unsigned int) max_directions;
+            }
             if (path->figure_id) {
                 path->directions = malloc(path->total_directions * sizeof(uint8_t));
                 if (!path->directions) {
@@ -342,6 +352,7 @@ void figure_route_load_state(buffer *figures, buffer *buf_paths, int version)
                 buffer_read_raw(buf_paths, path->directions, path->total_directions);
             } else {
                 buffer_skip(buf_paths, path->total_directions);
+                path->total_directions = 0;
             }
         }
         if (path->figure_id) {

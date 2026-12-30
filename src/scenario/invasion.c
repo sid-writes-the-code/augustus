@@ -225,7 +225,7 @@ int scenario_invasion_new(void)
 
 const invasion_t *scenario_invasion_get(int id)
 {
-    return array_item(data.invasions, id);
+    return array_item_or_first(data.invasions, id);
 }
 
 void scenario_invasion_update(const invasion_t *invasion)
@@ -595,7 +595,7 @@ void scenario_invasion_process(void)
                 }
             }
         }
-        invasion_t *invasion = array_item(data.invasions, warning->invasion_id);
+        invasion_t *invasion = array_item_or_first(data.invasions, warning->invasion_id);
         if (game_time_year() >= scenario.start_year + invasion->year &&
             game_time_month() >= invasion->month) {
             // invasion attack time has passed

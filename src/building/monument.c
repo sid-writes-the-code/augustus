@@ -344,8 +344,15 @@ void building_monument_save_stages(buffer *buf)
 
 void building_monument_load_stages(buffer *buf)
 {
-    int buf_size = sizeof(monument_type) * TOTAL_MONUMENTS;
-    buffer_read_raw(buf, MONUMENT_TYPES, buf_size);
+    for (int i = 0; i < TOTAL_MONUMENTS; i++) {
+        monument_type monument = { 0 };
+        size_t size = buffer_read_raw(buf, &monument, sizeof(monument_type));
+        if (size == sizeof(monument_type) && monument.phases > 0 && monument.phases <= MAX_PHASES + 1) {
+            MONUMENT_TYPES[i] = monument;
+        } else {
+            log_error("The file is damaged: invalid construction stages for monument", 0, i);
+        }
+    }
 }
 
 void building_monument_stage_resource_set(building_type b_type, int stage, resource_type r, int amount)
@@ -541,7 +548,10 @@ int building_monument_has_unfinished_monuments(void)
 int building_monument_resources_needed_for_monument_type(building_type type, int resource, int phase)
 {
     monument_building_type m_type = get_monument_building_type(type);
-    return m_type >= 0 ? MONUMENT_TYPES[m_type].resources[phase - 1][resource] : 0;
+    if (m_type < 0 || phase < 1 || phase > MAX_PHASES) {
+        return 0;
+    }
+    return MONUMENT_TYPES[m_type].resources[phase - 1][resource];
 }
 
 void building_monument_set_phase(building *b, int phase)
@@ -976,14 +986,12 @@ void building_monument_delivery_save_state(buffer *buf)
 void building_monument_delivery_load_state(buffer *buf, int includes_delivery_buffer_size)
 {
     int delivery_buf_size = ORIGINAL_DELIVERY_BUFFER_SIZE;
-    size_t buf_size = buf->size;
 
     if (includes_delivery_buffer_size) {
         delivery_buf_size = buffer_read_i32(buf);
-        buf_size -= 4;
     }
 
-    int deliveries_to_load = (int) buf_size / delivery_buf_size;
+    int deliveries_to_load = (int) buffer_count_records(buf, delivery_buf_size);
 
     if (!array_init(monument_deliveries, DELIVERY_ARRAY_SIZE_STEP, 0, delivery_in_use) ||
         !array_expand(monument_deliveries, deliveries_to_load)) {

@@ -34,7 +34,7 @@ void custom_media_clear(void)
 
 custom_media_t *custom_media_get(int media_id)
 {
-    return array_item(custom_media, media_id);
+    return array_item_or_first(custom_media, media_id);
 }
 
 custom_media_t *custom_media_create_blank(void)
@@ -78,8 +78,12 @@ void custom_media_save_state(buffer *buf)
 
 void custom_media_load_state_entry(buffer *buf, custom_media_t *entry, custom_media_link_type *link_type, int *link_id)
 {
-    entry->id = buffer_read_i32(buf);
+    buffer_skip(buf, 4); // The id is always the position of the entry
     entry->type = buffer_read_i32(buf);
+    if (entry->type < CUSTOM_MEDIA_UNDEFINED || entry->type >= CUSTOM_MEDIA_MAX) {
+        log_error("Unknown custom media type:", 0, entry->type);
+        entry->type = CUSTOM_MEDIA_UNDEFINED;
+    }
 
     // Expects the media text blob to be loaded already.
     int linked_text_blob_id = buffer_read_i32(buf);
@@ -93,12 +97,13 @@ void custom_media_load_state_entry(buffer *buf, custom_media_t *entry, custom_me
 
 int custom_media_relink_text_blob(size_t text_id, text_blob_string_t *new_text_link)
 {
+    int found = 0;
     custom_media_t *entry;
     array_foreach(custom_media, entry) {
-        if (entry && entry->filename && entry->filename->id == text_id) {
+        if (entry->filename && entry->filename->id == text_id) {
             entry->filename = new_text_link;
-            return 1;
+            found = 1;
         }
     }
-    return 0;
+    return found;
 }

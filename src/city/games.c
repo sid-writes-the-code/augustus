@@ -44,7 +44,7 @@ games_type ALL_GAMES[MAX_GAMES] = {
 
 games_type *city_games_get_game_type(int id)
 {
-    for (int i = 0; i <= MAX_GAMES; ++i) {
+    for (int i = 0; i < MAX_GAMES; ++i) {
         if (ALL_GAMES[i].id == id) {
             return &ALL_GAMES[i];
         }

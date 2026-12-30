@@ -245,6 +245,7 @@ void scenario_save_state(buffer *buf)
 {
     int buf_size = scenario_get_state_buffer_size_by_scenario_version(SCENARIO_CURRENT_VERSION);
     uint8_t *buf_data = malloc(buf_size);
+    free(buf->data);
     buffer_init(buf, buf_data, buf_size);
 
     // size
@@ -789,8 +790,13 @@ void scenario_settings_load_state(
     if (!game_campaign_is_active()) {
         if (campaign_name) {
             int campaign_name_length = buffer_read_i32(campaign_name);
-            char name[FILE_NAME_MAX];
-            buffer_read_raw(campaign_name, name, campaign_name_length);
+            char name[FILE_NAME_MAX] = { 0 };
+            if (campaign_name_length > FILE_NAME_MAX - 1) {
+                campaign_name_length = FILE_NAME_MAX - 1;
+            }
+            if (campaign_name_length > 0) {
+                buffer_read_raw(campaign_name, name, campaign_name_length);
+            }
             game_campaign_load(name);
         } else if (!scenario_is_custom()) {
             game_campaign_load(CAMPAIGN_ORIGINAL_NAME);

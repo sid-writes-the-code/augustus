@@ -31,10 +31,21 @@ static void resize_text_blob(size_t needed_space)
         if (new_blob) {
             message_media_text_blob.text_blob = new_blob;
             message_media_text_blob.max_size_text_blob = size;
+            for (size_t i = 0; i < message_media_text_blob.entry_count; i++) {
+                text_blob_string_t *entry = &message_media_text_blob.text_entries[i];
+                entry->text = &new_blob[entry->offset];
+            }
         } else {
             log_error("Failed to realloc the message_media_text_blob.text_blob, the game will now probably crash.", 0, 0);
         }
     }
+}
+
+static int relink_text_entry(size_t text_id, text_blob_string_t *new_text_link)
+{
+    int in_messages = custom_messages_relink_text_blob(text_id, new_text_link);
+    int in_media = custom_media_relink_text_blob(text_id, new_text_link);
+    return in_messages || in_media;
 }
 
 static void resize_text_entries(size_t needed_entries)
@@ -47,8 +58,14 @@ static void resize_text_entries(size_t needed_entries)
     size_t needed_max_count = message_media_text_blob.entry_count + needed_entries;
     if (message_media_text_blob.max_size_text_entries < needed_max_count * sizeof(text_blob_string_t)) {
         size_t size = (needed_max_count + MESSAGE_MEDIA_TEXT_BLOB_ENTRIES_INCREASE_OVERSHOOT) * sizeof(text_blob_string_t);
-        text_blob_string_t *new_blob = realloc(message_media_text_blob.text_entries, size);
+        text_blob_string_t *new_blob = malloc(size);
         if (new_blob) {
+            // Messages and media keep pointers to the entries, which must follow the move
+            for (size_t i = 0; i < message_media_text_blob.entry_count; i++) {
+                new_blob[i] = message_media_text_blob.text_entries[i];
+                relink_text_entry(new_blob[i].id, &new_blob[i]);
+            }
+            free(message_media_text_blob.text_entries);
             message_media_text_blob.text_entries = new_blob;
             message_media_text_blob.max_size_text_entries = size;
         } else {
@@ -198,18 +215,28 @@ void message_media_text_blob_load_state(buffer *blob_buffer, buffer *meta_buffer
 
     message_media_text_blob.size = size;
     buffer_read_raw(blob_buffer, message_media_text_blob.text_blob, message_media_text_blob.size);
+    // Texts can't continue past the end
+    size_t last_position = size ? size - 1 : 0;
+    message_media_text_blob.text_blob[last_position] = 0;
 
     size = buffer_load_dynamic_array(meta_buffer);
 
     resize_text_entries(size);
     message_media_text_blob.entry_count = size;
     for (size_t i = 0; i < size; i++) {
-        message_media_text_blob.text_entries[i].id = buffer_read_i32(meta_buffer);
+        int id = buffer_read_i32(meta_buffer);
+        message_media_text_blob.text_entries[i].id = id > 0 ? id : 0;
         message_media_text_blob.text_entries[i].index = i;
         message_media_text_blob.text_entries[i].in_use = 1;
-        int offset = buffer_read_i32(meta_buffer);
+        size_t offset = buffer_read_u32(meta_buffer);
+        size_t length = buffer_read_u32(meta_buffer);
+        if (offset > last_position || length > last_position + 1 - offset) {
+            log_error("The file is damaged: invalid position for text", 0, (int) i);
+            offset = last_position;
+            length = 1;
+        }
         message_media_text_blob.text_entries[i].offset = offset;
-        message_media_text_blob.text_entries[i].length = buffer_read_i32(meta_buffer);
+        message_media_text_blob.text_entries[i].length = length;
         message_media_text_blob.text_entries[i].text = &message_media_text_blob.text_blob[offset];
     }
     get_highest_entry_id();
@@ -217,11 +244,7 @@ void message_media_text_blob_load_state(buffer *blob_buffer, buffer *meta_buffer
 
 static void update_text_blob_link(size_t text_id, text_blob_string_t *new_text_link)
 {
-    if (custom_messages_relink_text_blob(text_id, new_text_link)) {
-        return;
-    } else if (custom_media_relink_text_blob(text_id, new_text_link)) {
-        return;
-    } else {
+    if (!relink_text_entry(text_id, new_text_link)) {
         log_error("update_text_blob_link -> Failed to find old link to update, the game will now probably crash.", 0, 0);
     }
 }
@@ -238,17 +261,30 @@ void message_media_text_blob_mark_entry_as_unused(const text_blob_string_t *entr
 void message_media_text_blob_remove_unused(void)
 {
     int unused_count = 0;
+    size_t max_size_text_blob = message_media_text_blob.max_size_text_blob;
+    size_t used_size = 0;
     for (int i = 0; i < message_media_text_blob.entry_count; i++) {
         if (message_media_text_blob.text_entries[i].in_use == 0) {
             unused_count++;
+        } else {
+            used_size += message_media_text_blob.text_entries[i].length;
         }
+    }
+    if (max_size_text_blob < used_size) {
+        max_size_text_blob = used_size; // Only possible if texts overlap
     }
     if (unused_count == 0) {
         return;
     }
 
     text_blob_string_t *new_text_entries = (text_blob_string_t *) malloc(message_media_text_blob.max_size_text_entries);
-    uint8_t *new_text_blob = (uint8_t *) malloc(message_media_text_blob.max_size_text_blob);
+    uint8_t *new_text_blob = (uint8_t *) malloc(max_size_text_blob);
+    if (!new_text_entries || !new_text_blob) {
+        log_error("Unable to allocate memory to remove unused texts", 0, 0);
+        free(new_text_entries);
+        free(new_text_blob);
+        return;
+    }
 
     size_t index = 0;
     size_t new_size = 0;
@@ -280,6 +316,7 @@ void message_media_text_blob_remove_unused(void)
     free(message_media_text_blob.text_blob);
 
     message_media_text_blob.text_blob = new_text_blob;
+    message_media_text_blob.max_size_text_blob = max_size_text_blob;
     message_media_text_blob.text_entries = new_text_entries;
     message_media_text_blob.entry_count = index;
     message_media_text_blob.size = new_size;

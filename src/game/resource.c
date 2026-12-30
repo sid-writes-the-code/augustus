@@ -317,6 +317,9 @@ void resource_set_mapping(resource_version_t version)
 
 resource_type resource_map_legacy_inventory(int id)
 {
+    if (id < 0 || id >= (mapping.inventory ? LEGACY_INVENTORY_MAX : RESOURCE_ALL)) {
+        return RESOURCE_NONE;
+    }
     resource_type resource = mapping.inventory ? mapping.inventory[id] : id;
     if (mapping.joined_meat_and_fish && resource == RESOURCE_MEAT && scenario_allowed_building(BUILDING_WHARF)) {
         return RESOURCE_FISH;
@@ -340,6 +343,9 @@ int resource_production_per_month(resource_type resource)
 
 resource_type resource_remap(int id)
 {
+    if (id < RESOURCE_NONE || id >= RESOURCE_ALL) {
+        return RESOURCE_NONE;
+    }
     resource_type resource = mapping.resources ? mapping.resources[id] : id;
     if (mapping.joined_meat_and_fish && resource == RESOURCE_MEAT && scenario_allowed_building(BUILDING_WHARF)) {
         return RESOURCE_FISH;

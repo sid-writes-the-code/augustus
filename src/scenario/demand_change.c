@@ -102,7 +102,7 @@ void scenario_demand_change_process(void)
 
 const demand_change_t *scenario_demand_change_get(int id)
 {
-    return array_item(demand_changes, id);
+    return array_item_or_first(demand_changes, id);
 }
 
 void scenario_demand_change_update(const demand_change_t *demand_change)

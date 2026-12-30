@@ -64,7 +64,7 @@ void custom_messages_clear_all(void)
 
 custom_message_t *custom_messages_get(int message_id)
 {
-    return array_item(custom_messages, message_id);
+    return array_item_or_first(custom_messages, message_id);
 }
 
 int custom_messages_get_id_by_uid(const uint8_t *message_uid)
@@ -137,7 +137,12 @@ void custom_messages_save_state(buffer *buf)
 static void link_media(custom_media_t *media, custom_media_link_type link_type, int link_id)
 {
     if (link_id <= 0) {
-        log_error("Unlinked custom media entry found. The game will probably crash.", 0, 0);
+        log_error("Unlinked custom media entry found.", 0, 0);
+        return;
+    }
+    if ((unsigned int) link_id >= custom_messages.size) {
+        log_error("Custom media entry is linked to an unknown message:", 0, link_id);
+        return;
     }
 
     switch (link_type) {
@@ -230,8 +235,9 @@ static const char *check_for_file_in_dir(const char *filename, const char *direc
         directory += 10;
         location = PATH_LOCATION_COMMUNITY;
     }
-    if (snprintf(filepath, FILE_NAME_MAX, "%s/%s", directory, filename) > FILE_NAME_MAX) {
+    if (snprintf(filepath, FILE_NAME_MAX, "%s/%s", directory, filename) >= FILE_NAME_MAX) {
         log_error("Filename too long. The file will not be loaded.", filename, 0);
+        return 0;
     }
     if (game_campaign_has_file(filepath)) {
         return filepath;
@@ -317,21 +323,25 @@ const uint8_t *custom_messages_get_background_image(custom_message_t *message)
 
 int custom_messages_relink_text_blob(size_t text_id, text_blob_string_t *new_text_link)
 {
+    int found = 0;
     custom_message_t *entry;
     array_foreach(custom_messages, entry) {
-        if (entry && entry->linked_uid && entry->linked_uid->id == text_id) {
+        if (entry->linked_uid && entry->linked_uid->id == text_id) {
             entry->linked_uid = new_text_link;
-            return 1;
-        } else if (entry && entry->title && entry->title->id == text_id) {
+            found = 1;
+        }
+        if (entry->title && entry->title->id == text_id) {
             entry->title = new_text_link;
-            return 1;
-        } else if (entry && entry->subtitle && entry->subtitle->id == text_id) {
+            found = 1;
+        }
+        if (entry->subtitle && entry->subtitle->id == text_id) {
             entry->subtitle = new_text_link;
-            return 1;
-        } else if (entry && entry->display_text && entry->display_text->id == text_id) {
+            found = 1;
+        }
+        if (entry->display_text && entry->display_text->id == text_id) {
             entry->display_text = new_text_link;
-            return 1;
+            found = 1;
         }
     }
-    return 0;
+    return found;
 }

@@ -77,7 +77,7 @@ void scenario_price_change_process(void)
 
 const price_change_t *scenario_price_change_get(int id)
 {
-    return array_item(price_changes, id);
+    return array_item_or_first(price_changes, id);
 }
 
 void scenario_price_change_update(const price_change_t *price_change)

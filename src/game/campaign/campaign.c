@@ -234,6 +234,9 @@ int game_campaign_load_scenario(int scenario_id)
         scenario_data = game_campaign_load_file(camp_scenario->path, &length);
         log_info("Loading custom campaign scenario", file_remove_path(camp_scenario->path), camp_scenario->id);
     }
+    if (!scenario_data) {
+        return 0;
+    }
     int is_save_game = game_campaign_is_original() ||
         file_has_extension(camp_scenario->path, "sav") || file_has_extension(camp_scenario->path, "svx");
     int result = game_file_start_scenario_from_buffer(scenario_data, (int) length, is_save_game);

@@ -114,6 +114,9 @@ void campaign_file_set_path(const char *path)
     if (path && path[0]) {
         data.is_folder = !file_has_extension(path, "campaign");
         data.file_name_offset = snprintf(data.file_name, FILE_NAME_MAX, "%s", path);
+        if (data.file_name_offset >= FILE_NAME_MAX) {
+            data.file_name_offset = FILE_NAME_MAX - 1;
+        }
     } else {
         data.file_name[0] = 0;
         data.file_name_offset = 0;

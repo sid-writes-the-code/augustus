@@ -483,7 +483,12 @@ void empire_load_custom_map(buffer *buf)
     int height = buffer_read_i32(buf);
 
     char path[FILE_NAME_MAX] = { 0 };
-    buffer_read_raw(buf, path, path_length);
+    if (path_length > FILE_NAME_MAX - 1) {
+        path_length = FILE_NAME_MAX - 1;
+    }
+    if (path_length > 0) {
+        buffer_read_raw(buf, path, path_length);
+    }
 
     empire_set_custom_map(path, offset_x, offset_y, width, height);
 }

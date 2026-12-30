@@ -1,7 +1,10 @@
 #include "figure.h"
 
+#include "core/log.h"
 #include "figure/figure.h"
 #include "map/grid.h"
+
+#include <stdlib.h>
 
 static grid_u16 figures;
 
@@ -153,7 +156,9 @@ void map_figure_delete(figure *f)
         while (prev->id && (unsigned int) prev->next_figure_id_on_same_tile != f->id) {
             prev = figure_get(prev->next_figure_id_on_same_tile);
         }
-        prev->next_figure_id_on_same_tile = f->next_figure_id_on_same_tile;
+        if (prev->id) {
+            prev->next_figure_id_on_same_tile = f->next_figure_id_on_same_tile;
+        }
     }
     f->next_figure_id_on_same_tile = 0;
 }
@@ -191,6 +196,45 @@ void map_figure_foreach(int grid_offset, void (*callback)(figure *f))
 void map_figure_clear(void)
 {
     map_grid_clear_u16(figures.items);
+}
+
+static int has_valid_tile_lists(void)
+{
+    uint8_t *found = calloc(figure_count(), sizeof(uint8_t));
+    if (!found) {
+        return 1;
+    }
+    int valid = 1;
+    for (int grid_offset = 0; grid_offset < GRID_SIZE * GRID_SIZE && valid; grid_offset++) {
+        unsigned int figure_id = figures.items[grid_offset];
+        while (figure_id) {
+            const figure *f = figure_id < figure_count() ? figure_get(figure_id) : 0;
+            if (!f || found[figure_id] || !f->state || f->grid_offset != grid_offset) {
+                valid = 0;
+                break;
+            }
+            found[figure_id] = 1;
+            figure_id = f->next_figure_id_on_same_tile;
+        }
+    }
+    free(found);
+    return valid;
+}
+
+void map_figure_repair_after_load(void)
+{
+    if (has_valid_tile_lists()) {
+        return;
+    }
+    log_error("The file is damaged: rebuilding the positions of the walkers", 0, 0);
+    map_figure_clear();
+    for (unsigned int i = 1; i < figure_count(); i++) {
+        figure *f = figure_get(i);
+        f->next_figure_id_on_same_tile = 0;
+        if (f->state) {
+            map_figure_add(f);
+        }
+    }
 }
 
 void map_figure_save_state(buffer *buf)

@@ -163,5 +163,9 @@ void building_list_load_state(buffer *small, buffer *large, buffer *burning, buf
     }
     data.small.size = 0;
     data.large.size = 0;
-    data.burning.size = buffer_read_i32(burning_totals);
+    // The original game kept old items after the last one
+    unsigned int total_burning = buffer_read_i32(burning_totals);
+    if (total_burning < data.burning.size) {
+        data.burning.size = total_burning;
+    }
 }

@@ -80,6 +80,8 @@ static trade_ledger_data trade_ledgers[8]; // 7 years of data + current year
 static short trade_ledgers_count;
 static finance_overview finance_overviews[FINANCE_OVERVIEW_HISTORY_YEARS];
 static unsigned char finance_overview_years_stored;
+#define TRANSACTION_SAVED_SIZE (4 + 2 + 1 + 1 + 1 + 2 + 1)
+
 static array(transaction_t) current_year_transactions; // array of transaction structs for the current year
 static array(transaction_t) last_year_transactions; // array of transaction structs for the last year
 // transaction histories are only stored for current and last year - throw in a joke to explain 'why' to the players
@@ -706,6 +708,9 @@ void city_finance_record_trade_into_ledger(unsigned short trader_id, int price, 
         };
         transaction_t *tx;
         array_new_item(current_year_transactions, tx);
+        if (!tx) {
+            return;
+        }
         *tx = new_transaction;
     }
 }
@@ -889,7 +894,7 @@ void city_finance_ledger_save_state(buffer *buf)
 {
     size_t current_count = current_year_transactions.size;
     size_t last_count = last_year_transactions.size;
-    size_t tx_size = 4 + 2 + 1 + 1 + 1 + 2 + 1; // 12 bytes per transaction
+    size_t tx_size = TRANSACTION_SAVED_SIZE;
     size_t total_size = sizeof(int16_t) // trade_ledgers_count
         + 8 * (sizeof(int32_t) * 2 + sizeof(int32_t) * RESOURCE_MAX * 6) // 8 ledger entries
         + sizeof(int32_t) + current_count * tx_size // current year transactions
@@ -941,6 +946,13 @@ void city_finance_ledger_save_state(buffer *buf)
     }
 }
 
+static int read_transaction_count(buffer *buf)
+{
+    int count = buffer_read_i32(buf);
+    int max_count = (int) buffer_count_records(buf, TRANSACTION_SAVED_SIZE);
+    return count < 0 || count > max_count ? 0 : count;
+}
+
 void city_finance_ledger_load_state(buffer *buf, savegame_version_t version)
 {
     buffer_load_dynamic(buf);
@@ -958,7 +970,7 @@ void city_finance_ledger_load_state(buffer *buf, savegame_version_t version)
     }
 
     array_clear(current_year_transactions);
-    int count = buffer_read_i32(buf);
+    int count = read_transaction_count(buf);
     if (!array_init(current_year_transactions, TRANSACTION_STEP_SIZE, 0, 0) ||
         !array_expand(current_year_transactions, count)) {
         log_error("Failed to allocate memory for current year transactions during load.", 0, 0);
@@ -976,7 +988,7 @@ void city_finance_ledger_load_state(buffer *buf, savegame_version_t version)
     }
 
     array_clear(last_year_transactions);
-    count = buffer_read_i32(buf);
+    count = read_transaction_count(buf);
     if (!array_init(last_year_transactions, TRANSACTION_STEP_SIZE, 0, 0) ||
         !array_expand(last_year_transactions, count)) {
         log_error("Failed to allocate memory for last year transactions during load.", 0, 0);

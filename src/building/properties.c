@@ -2406,6 +2406,19 @@ void model_save_model_data(buffer *buf)
     buffer_write_raw(buf, houses, BUFFER_SIZE - SIZE_BUILDINGS);
 }
 
+static void read_models(buffer *buf, void *models, int models_size, int saved_size)
+{
+    if (saved_size <= 0) {
+        return;
+    }
+    if (saved_size > models_size) {
+        buffer_read_raw(buf, models, models_size);
+        buffer_skip(buf, saved_size - models_size);
+    } else {
+        buffer_read_raw(buf, models, saved_size);
+    }
+}
+
 void model_load_model_data(buffer *buf, int scenario_version)
 {
     /* For versions in which buffer sizes aren't save set them to completely static constants.
@@ -2419,8 +2432,8 @@ void model_load_model_data(buffer *buf, int scenario_version)
         buildings_size = buffer_read_i32(buf);
         houses_size = buffer_read_i32(buf);
     }
-    buffer_read_raw(buf, buildings, buildings_size);
-    buffer_read_raw(buf, houses, houses_size);
+    read_models(buf, buildings, sizeof(buildings), buildings_size);
+    read_models(buf, houses, sizeof(houses), houses_size);
 }
 
 model_house *model_get_house(house_level level)
@@ -2430,7 +2443,7 @@ model_house *model_get_house(house_level level)
 
 model_building *model_get_building(building_type type)
 {
-    if (type > BUILDING_TYPE_MAX) {
+    if (type < 0 || type >= BUILDING_TYPE_MAX) {
         return &NOTHING;
     }
     return &buildings[type];

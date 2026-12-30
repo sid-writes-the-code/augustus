@@ -123,6 +123,15 @@ void empire_object_load(buffer *buf, int version)
     }
 
     int objects_to_load = version <= SCENARIO_LAST_NO_DYNAMIC_OBJECTS ? LEGACY_EMPIRE_OBJECTS : buffer_read_u32(buf);
+    // Objects which aren't in use take only two bytes
+    int max_objects = (int) buffer_count_records(buf, 2);
+    if (objects_to_load < 0 || objects_to_load > max_objects) {
+        log_error("The file is damaged: invalid number of empire objects", 0, objects_to_load);
+        objects_to_load = max_objects;
+    }
+    if (!objects_to_load) {
+        objects_to_load = 1; // The first object must always exist
+    }
 
     if (!array_init(objects, EMPIRE_OBJECT_SIZE_STEP, new_empire_object, empire_object_in_use) ||
         !array_expand(objects, objects_to_load)) {
@@ -533,7 +542,7 @@ int empire_object_init_distant_battle_travel_months(empire_object_type object_ty
 
 full_empire_object *empire_object_get_full(int object_id)
 {
-    return array_item(objects, object_id);
+    return array_item_or_first(objects, object_id);
 }
 
 full_empire_object *empire_object_get_new(void)
@@ -550,7 +559,7 @@ void empire_object_remove(int id)
 
 empire_object *empire_object_get(int object_id)
 {
-    return &array_item(objects, object_id)->obj;
+    return &array_item_or_first(objects, object_id)->obj;
 }
 
 int empire_object_get_in_order(int parent_id, int order_index)
@@ -925,7 +934,7 @@ int empire_object_add_ornament(int ornament_id)
 
 void empire_object_set_expanded(int object_id, int new_city_type)
 {
-    full_empire_object *obj = array_item(objects, object_id);
+    full_empire_object *obj = array_item_or_first(objects, object_id);
     obj->city_type = new_city_type;
     if (new_city_type == EMPIRE_CITY_TRADE) {
         obj->obj.expanded.image_id = image_group(GROUP_EMPIRE_CITY_TRADE);
@@ -936,7 +945,7 @@ void empire_object_set_expanded(int object_id, int new_city_type)
 
 int empire_object_city_buys_resource(int object_id, int resource)
 {
-    const full_empire_object *object = array_item(objects, object_id);
+    const full_empire_object *object = array_item_or_first(objects, object_id);
     if (object->city_buys_resource[resource] && resource_is_storable(resource)) {
         return 1;
     }
@@ -945,7 +954,7 @@ int empire_object_city_buys_resource(int object_id, int resource)
 
 int empire_object_city_sells_resource(int object_id, int resource)
 {
-    const full_empire_object *object = array_item(objects, object_id);
+    const full_empire_object *object = array_item_or_first(objects, object_id);
     if (object->city_sells_resource[resource] && resource_is_storable(resource)) {
         return 1;
     }
@@ -954,7 +963,7 @@ int empire_object_city_sells_resource(int object_id, int resource)
 
 void empire_object_city_force_sell_resource(int object_id, int resource)
 {
-    array_item(objects, object_id)->city_sells_resource[resource] = 1;
+    array_item_or_first(objects, object_id)->city_sells_resource[resource] = 1;
 }
 
 int empire_object_is_sea_trade_route(int route_id)

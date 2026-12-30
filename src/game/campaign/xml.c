@@ -234,7 +234,7 @@ static int xml_start_scenario(void)
 
     if (!camp_scenario->name) {
         char name[FILE_NAME_MAX];
-        snprintf(name, FILE_NAME_MAX, "Scenario %d", camp_scenario->id);
+        snprintf(name, FILE_NAME_MAX, "Scenario %u", camp_scenario->id);
         camp_scenario->name = copy_string_from_xml(name);
         if (!camp_scenario->name) {
             log_error("Problem parsing campaign file - memory full", 0, 0);
