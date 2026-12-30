@@ -30,7 +30,7 @@ static FILE *open_pref_file(const char *filename, const char *mode)
         log_info("Pref dir location:", pref_dir ? pref_dir : ".", 0);
         prefs.location_printed = 1;
     }
-    size_t file_len = strlen(filename) + strlen(pref_dir) + 1;
+    size_t file_len = strlen(filename) + (pref_dir ? strlen(pref_dir) : 0) + 1;
     char *pref_file = malloc(file_len * sizeof(char));
     if (!pref_file) {
         return 0;

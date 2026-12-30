@@ -396,12 +396,12 @@ static int xml_start_city(void)
 
     if (city_obj->city_type == EMPIRE_CITY_TRADE || city_obj->city_type == EMPIRE_CITY_FUTURE_TRADE) {
         full_empire_object *route_obj = empire_object_get_new();
-        data.current_trade_route_id = route_obj->obj.id;
         if (!route_obj) {
             data.success = 0;
             log_error("Error creating new object - out of memory", 0, 0);
             return 0;
         }
+        data.current_trade_route_id = route_obj->obj.id;
         route_obj->in_use = 1;
         route_obj->obj.type = EMPIRE_OBJECT_LAND_TRADE_ROUTE;
 

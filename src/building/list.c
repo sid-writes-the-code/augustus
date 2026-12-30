@@ -98,7 +98,7 @@ void building_list_save_state(buffer *small, buffer *large, buffer *burning, buf
     int buf_size = data.small.size * sizeof(int32_t);
     int *value;
     if (buf_size) {
-        uint8_t *buf_data = malloc(buf_size);
+        uint8_t *buf_data = calloc(1, buf_size);
         buffer_init(small, buf_data, buf_size);
         array_foreach(data.small, value) {
             buffer_write_i32(small, *value);
@@ -107,7 +107,7 @@ void building_list_save_state(buffer *small, buffer *large, buffer *burning, buf
 
     buf_size = data.large.size * sizeof(int32_t);
     if (buf_size) {
-        uint8_t *buf_data = malloc(buf_size);
+        uint8_t *buf_data = calloc(1, buf_size);
         buffer_init(large, buf_data, buf_size);
         array_foreach(data.large, value) {
             buffer_write_i32(large, *value);
@@ -116,7 +116,7 @@ void building_list_save_state(buffer *small, buffer *large, buffer *burning, buf
 
     buf_size = data.burning.size * sizeof(int32_t);
     if (buf_size) {
-        uint8_t *buf_data = malloc(buf_size);
+        uint8_t *buf_data = calloc(1, buf_size);
         buffer_init(burning, buf_data, buf_size);
         array_foreach(data.burning, value) {
             buffer_write_i32(burning, *value);
@@ -163,5 +163,9 @@ void building_list_load_state(buffer *small, buffer *large, buffer *burning, buf
     }
     data.small.size = 0;
     data.large.size = 0;
-    data.burning.size = buffer_read_i32(burning_totals);
+    // The original game kept old items after the last one
+    unsigned int total_burning = buffer_read_i32(burning_totals);
+    if (total_burning < data.burning.size) {
+        data.burning.size = total_burning;
+    }
 }

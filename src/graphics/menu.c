@@ -15,7 +15,7 @@ int menu_bar_draw(menu_bar_item *items, int num_items, int max_width)
     for (int i = 0; i < num_items; i++) {
         total_text_width += lang_text_get_width(items[i].text_group, 0, FONT_NORMAL_GREEN);
     }
-    int spacing_width = (max_width - total_text_width - TOP_MENU_BASE_X_OFFSET) / (num_items - 1);
+    int spacing_width = (max_width - total_text_width - TOP_MENU_BASE_X_OFFSET) / (num_items > 1 ? num_items - 1 : 1);
     spacing_width = calc_bound(spacing_width, 0, 32);
 
     short x_offset = TOP_MENU_BASE_X_OFFSET;

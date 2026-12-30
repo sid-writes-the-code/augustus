@@ -3,9 +3,11 @@
 #include "city/constants.h"
 #include "city/data_private.h"
 #include "city/gods.h"
+#include "core/calc.h"
 #include "game/difficulty.h"
 #include "game/resource.h"
 #include "game/save_version.h"
+#include "map/grid.h"
 #include "scenario/property.h"
 
 #include <string.h>
@@ -1069,6 +1071,15 @@ static void save_entry_exit(buffer *entry_exit_xy, buffer *entry_exit_grid_offse
     buffer_write_i32(entry_exit_grid_offset, city_data.map.exit_flag.grid_offset);
 }
 
+static void validate_tile(map_tile *tile)
+{
+    if (!map_grid_is_valid_offset(tile->grid_offset) || !map_grid_is_valid_offset(map_grid_offset(tile->x, tile->y))) {
+        tile->x = 0;
+        tile->y = 0;
+        tile->grid_offset = map_grid_offset(0, 0);
+    }
+}
+
 static void load_entry_exit(buffer *entry_exit_xy, buffer *entry_exit_grid_offset)
 {
     city_data.map.entry_flag.x = buffer_read_i32(entry_exit_xy);
@@ -1078,6 +1089,11 @@ static void load_entry_exit(buffer *entry_exit_xy, buffer *entry_exit_grid_offse
 
     city_data.map.entry_flag.grid_offset = buffer_read_i32(entry_exit_grid_offset);
     city_data.map.exit_flag.grid_offset = buffer_read_i32(entry_exit_grid_offset);
+
+    validate_tile(&city_data.map.entry_point);
+    validate_tile(&city_data.map.exit_point);
+    validate_tile(&city_data.map.entry_flag);
+    validate_tile(&city_data.map.exit_flag);
 }
 
 void city_data_save_state(buffer *main, buffer *graph_order,
@@ -1095,6 +1111,21 @@ void city_data_load_state(buffer *main, buffer *graph_order,
 {
     memset(&city_data, 0, sizeof(city_data));
     load_main_data(main, version);
+
+    // These are used as positions in tables or as divisors
+    city_data.health.value = calc_bound(city_data.health.value, 0, 100);
+    if (city_data.population.monthly.next_index < 0 || city_data.population.monthly.next_index >= 2400) {
+        city_data.population.monthly.next_index = 0;
+    }
+    if (city_data.population.monthly.count < 0) {
+        city_data.population.monthly.count = 0;
+    }
+    if (city_data.festival.planned.god < 0 || city_data.festival.planned.god >= MAX_GODS) {
+        city_data.festival.planned.god = 0;
+    }
+    if (city_data.population.total_years < 0) {
+        city_data.population.total_years = 0;
+    }
 
     city_data.population.graph_order = buffer_read_i32(graph_order);
 

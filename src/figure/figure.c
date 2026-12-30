@@ -30,7 +30,7 @@ static struct {
 
 figure *figure_get(unsigned int id)
 {
-    return array_item(data.figures, id);
+    return array_item_or_first(data.figures, id);
 }
 
 unsigned int figure_count(void)
@@ -490,6 +490,9 @@ static void figure_load(buffer *buf, figure *f, int figure_buf_size, int version
     }
     f->next_figure_id_on_same_tile = buffer_read_i16(buf);
     f->type = buffer_read_u8(buf);
+    if (f->type >= FIGURE_TYPE_MAX) {
+        f->type = FIGURE_NONE;
+    }
     int resource = buffer_read_u8(buf);
     if (f->type == FIGURE_HIPPODROME_HORSES || f->type == FIGURE_FLOTSAM || resource < RESOURCE_NONE) {
         f->resource_id = resource;
@@ -622,7 +625,7 @@ void figure_save_state(buffer *list, buffer *seq)
     buffer_write_i32(seq, data.created_sequence);
 
     int buf_size = 4 + data.figures.size * FIGURE_CURRENT_BUFFER_SIZE;
-    uint8_t *buf_data = malloc(buf_size);
+    uint8_t *buf_data = calloc(1, buf_size);
     buffer_init(list, buf_data, buf_size);
     buffer_write_i32(list, FIGURE_CURRENT_BUFFER_SIZE);
 
@@ -633,19 +636,63 @@ void figure_save_state(buffer *list, buffer *seq)
     }
 }
 
+static int is_valid_position(int x, int y)
+{
+    return map_grid_is_valid_offset(map_grid_offset(x, y));
+}
+
+// Values out of these ranges only exist in damaged files
+static void repair_figure(figure *f)
+{
+    if (!is_valid_position(f->x, f->y)) {
+        f->state = 0;
+        return;
+    }
+    // The tiles around the figure must be inside the grid too
+    if (!map_grid_is_valid_offset(f->grid_offset + map_grid_delta(-1, -1)) ||
+        !map_grid_is_valid_offset(f->grid_offset + map_grid_delta(1, 1))) {
+        f->grid_offset = map_grid_offset(f->x, f->y);
+    }
+    if (!is_valid_position(f->destination_x, f->destination_y)) {
+        f->destination_x = f->x;
+        f->destination_y = f->y;
+    }
+    if (!is_valid_position(f->source_x, f->source_y)) {
+        f->source_x = f->x;
+        f->source_y = f->y;
+    }
+    if (!is_valid_position(f->previous_tile_x, f->previous_tile_y)) {
+        f->previous_tile_x = f->x;
+        f->previous_tile_y = f->y;
+    }
+    if (f->direction < DIR_0_TOP || f->direction > DIR_FIGURE_ATTACK) {
+        f->direction = DIR_0_TOP;
+    }
+    if (f->previous_tile_direction < DIR_0_TOP || f->previous_tile_direction > DIR_FIGURE_ATTACK) {
+        f->previous_tile_direction = DIR_0_TOP;
+    }
+    if (f->attack_direction < DIR_0_TOP || f->attack_direction > DIR_FIGURE_ATTACK) {
+        f->attack_direction = DIR_0_TOP;
+    }
+    if (f->roam_turn_direction != 2 && f->roam_turn_direction != -2) {
+        f->roam_turn_direction = f->roam_turn_direction < 0 ? -2 : 2;
+    }
+}
+
 void figure_load_state(buffer *list, buffer *seq, int version)
 {
     data.created_sequence = buffer_read_i32(seq);
 
     int figure_buf_size = FIGURE_ORIGINAL_BUFFER_SIZE;
-    size_t buf_size = list->size;
 
     if (version > SAVE_GAME_LAST_STATIC_VERSION) {
         figure_buf_size = buffer_read_i32(list);
-        buf_size -= 4;
     }
 
-    int figures_to_load = (int) buf_size / figure_buf_size;
+    int figures_to_load = (int) buffer_count_records(list, figure_buf_size);
+    if (!figures_to_load) {
+        figures_to_load = 1; // The first figure must always exist
+    }
 
     if (!array_init(data.figures, FIGURE_ARRAY_SIZE_STEP, initialize_new_figure, figure_is_active) ||
         !array_expand(data.figures, figures_to_load)) {
@@ -657,6 +704,9 @@ void figure_load_state(buffer *list, buffer *seq, int version)
     for (int i = 0; i < figures_to_load; i++) {
         figure *f = array_next(data.figures);
         figure_load(list, f, figure_buf_size, version);
+        if (f->state) {
+            repair_figure(f);
+        }
         if (f->state) {
             highest_id_in_use = i;
         }

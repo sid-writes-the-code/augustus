@@ -8,12 +8,14 @@
 #include "game/difficulty.h"
 #include "game/save_version.h"
 #include "game/settings.h"
+#include "map/grid.h"
 #include "scenario/allowed_building.h"
 #include "scenario/custom_variable.h"
 #include "scenario/data.h"
 #include "scenario/demand_change.h"
 #include "scenario/invasion.h"
 #include "scenario/price_change.h"
+#include "scenario/property.h"
 #include "scenario/request.h"
 
 #include <string.h>
@@ -244,7 +246,8 @@ int scenario_get_state_buffer_size_by_scenario_version(int scenario_version)
 void scenario_save_state(buffer *buf)
 {
     int buf_size = scenario_get_state_buffer_size_by_scenario_version(SCENARIO_CURRENT_VERSION);
-    uint8_t *buf_data = malloc(buf_size);
+    uint8_t *buf_data = calloc(1, buf_size);
+    free(buf->data);
     buffer_init(buf, buf_data, buf_size);
 
     // size
@@ -718,6 +721,20 @@ void scenario_map_data_from_buffer(buffer *buf, int *width, int *height, int *gr
     *grid_border_size = buffer_read_i32(buf);
 }
 
+int scenario_map_data_is_valid(buffer *buf, int version)
+{
+    int width, height, grid_start, grid_border_size;
+    scenario_map_data_from_buffer(buf, &width, &height, &grid_start, &grid_border_size, version);
+    int climate = scenario_climate_from_buffer(buf, version);
+    buffer_reset(buf);
+    // Check the sizes first, so that the sums below can't overflow
+    return width > 0 && width <= GRID_SIZE && height > 0 && height <= GRID_SIZE &&
+        grid_border_size == GRID_SIZE - width &&
+        grid_start >= 0 && grid_start < GRID_SIZE * GRID_SIZE &&
+        grid_start / GRID_SIZE + height <= GRID_SIZE && grid_start % GRID_SIZE + width <= GRID_SIZE &&
+        climate >= CLIMATE_CENTRAL && climate <= CLIMATE_DESERT;
+}
+
 void scenario_settings_init(void)
 {
     scenario.campaign.mission = 0;
@@ -764,7 +781,7 @@ void scenario_settings_save_state(buffer *part1, buffer *part2, buffer *part3,
 
     int campaign_name_length = (int) strlen(game_campaign_get_name()) + 1;
     int buf_size = (int) sizeof(int32_t) + campaign_name_length;
-    uint8_t *buf_data = malloc(buf_size);
+    uint8_t *buf_data = calloc(1, buf_size);
 
     buffer_init(campaign_name, buf_data, buf_size);
     buffer_write_i32(campaign_name, campaign_name_length);
@@ -789,8 +806,13 @@ void scenario_settings_load_state(
     if (!game_campaign_is_active()) {
         if (campaign_name) {
             int campaign_name_length = buffer_read_i32(campaign_name);
-            char name[FILE_NAME_MAX];
-            buffer_read_raw(campaign_name, name, campaign_name_length);
+            char name[FILE_NAME_MAX] = { 0 };
+            if (campaign_name_length > FILE_NAME_MAX - 1) {
+                campaign_name_length = FILE_NAME_MAX - 1;
+            }
+            if (campaign_name_length > 0) {
+                buffer_read_raw(campaign_name, name, campaign_name_length);
+            }
             game_campaign_load(name);
         } else if (!scenario_is_custom()) {
             game_campaign_load(CAMPAIGN_ORIGINAL_NAME);

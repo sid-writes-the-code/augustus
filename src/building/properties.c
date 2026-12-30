@@ -2395,7 +2395,7 @@ void model_reset(void)
 void model_save_model_data(buffer *buf)
 {
     int buf_size = BUFFER_SIZE + 8;
-    uint8_t *buf_data = malloc(buf_size);
+    uint8_t *buf_data = calloc(1, buf_size);
 
     buffer_init(buf, buf_data, buf_size);
     // Save the buffer sizes of houses and buildings so on load we load the right amount of data.
@@ -2404,6 +2404,19 @@ void model_save_model_data(buffer *buf)
 
     buffer_write_raw(buf, buildings, BUFFER_SIZE - SIZE_HOUSES);
     buffer_write_raw(buf, houses, BUFFER_SIZE - SIZE_BUILDINGS);
+}
+
+static void read_models(buffer *buf, void *models, int models_size, int saved_size)
+{
+    if (saved_size <= 0) {
+        return;
+    }
+    if (saved_size > models_size) {
+        buffer_read_raw(buf, models, models_size);
+        buffer_skip(buf, saved_size - models_size);
+    } else {
+        buffer_read_raw(buf, models, saved_size);
+    }
 }
 
 void model_load_model_data(buffer *buf, int scenario_version)
@@ -2419,8 +2432,8 @@ void model_load_model_data(buffer *buf, int scenario_version)
         buildings_size = buffer_read_i32(buf);
         houses_size = buffer_read_i32(buf);
     }
-    buffer_read_raw(buf, buildings, buildings_size);
-    buffer_read_raw(buf, houses, houses_size);
+    read_models(buf, buildings, sizeof(buildings), buildings_size);
+    read_models(buf, houses, sizeof(houses), houses_size);
 }
 
 model_house *model_get_house(house_level level)
@@ -2430,7 +2443,7 @@ model_house *model_get_house(house_level level)
 
 model_building *model_get_building(building_type type)
 {
-    if (type > BUILDING_TYPE_MAX) {
+    if (type < 0 || type >= BUILDING_TYPE_MAX) {
         return &NOTHING;
     }
     return &buildings[type];

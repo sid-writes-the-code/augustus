@@ -264,7 +264,7 @@ void list_box_handle_tooltip(const list_box_type *list_box, tooltip_context *c)
         .position = list_box->focus_button_id,
         .x = list_box->x + padding,
         .y = list_box->y + padding + list_box->item_height,
-        .is_selected = item.index == list_box->selected_index,
+        .is_selected = list_box->focus_button_id + list_box->scrollbar.scroll_position == list_box->selected_index,
         .is_focused = 1
     };
     if (item.index < list_box->total_items) {

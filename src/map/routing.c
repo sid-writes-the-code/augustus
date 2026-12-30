@@ -216,7 +216,11 @@ static void route_queue_from_to(int src_x, int src_y, int dst_x, int dst_y, int 
     distance.dst_x = dst_x;
     distance.dst_y = dst_y;
     int dest = map_grid_offset(dst_x, dst_y);
-    ordered_enqueue(map_grid_offset(src_x, src_y), 1, 0);
+    int source = map_grid_offset(src_x, src_y);
+    if (!map_grid_is_valid_offset(source)) {
+        return;
+    }
+    ordered_enqueue(source, 1, 0);
     int tiles = 0;
     while (queue.tail) {
         int offset = ordered_queue_pop();
@@ -247,6 +251,9 @@ static void route_queue_all_from(int source, max_directions directions,
 {
     clear_data();
     map_grid_clear_u8(water_drag.items);
+    if (!map_grid_is_valid_offset(source)) {
+        return;
+    }
     enqueue(source, 1);
     int tiles = 0;
     while (queue.head != queue.tail) {

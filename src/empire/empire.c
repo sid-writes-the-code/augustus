@@ -461,7 +461,7 @@ void empire_save_custom_map(buffer *buf)
 {
     int path_length = (int) strlen(data.image.path) + 1;
     int buf_size = sizeof(int32_t) + 16 + path_length;
-    uint8_t *buf_data = malloc(buf_size);
+    uint8_t *buf_data = calloc(1, buf_size);
 
     buffer_init(buf, buf_data, buf_size);
     buffer_write_i32(buf, path_length);
@@ -483,7 +483,12 @@ void empire_load_custom_map(buffer *buf)
     int height = buffer_read_i32(buf);
 
     char path[FILE_NAME_MAX] = { 0 };
-    buffer_read_raw(buf, path, path_length);
+    if (path_length > FILE_NAME_MAX - 1) {
+        path_length = FILE_NAME_MAX - 1;
+    }
+    if (path_length > 0) {
+        buffer_read_raw(buf, path, path_length);
+    }
 
     empire_set_custom_map(path, offset_x, offset_y, width, height);
 }

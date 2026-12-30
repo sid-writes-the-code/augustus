@@ -47,8 +47,10 @@
 #include "map/tiles.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 #define BUILDING_ARRAY_SIZE_STEP 2000
+#define MAX_BUILDING_SIZE 7
 
 static struct {
     array(building) buildings;
@@ -69,7 +71,7 @@ static struct {
 
 building *building_get(unsigned int id)
 {
-    return array_item(data.buildings, id);
+    return array_item_or_first(data.buildings, id);
 }
 
 int building_can_repair_type(building_type type)
@@ -98,15 +100,13 @@ int building_load_preview_from_buffer(buffer *buf, int save_version)
     building_free_preview();
 
     int building_buf_size = BUILDING_STATE_ORIGINAL_BUFFER_SIZE;
-    size_t buf_size = buf->size;
     buffer_set(buf, 0);
 
     if (save_version > SAVE_GAME_LAST_STATIC_VERSION) {
         building_buf_size = buffer_read_i32(buf);
-        buf_size -= 4;
     }
 
-    int total = (int) buf_size / building_buf_size;
+    int total = (int) buffer_count_records(buf, building_buf_size);
     preview.buildings = calloc(total, sizeof(building));
     if (!preview.buildings) {
         return 0;
@@ -165,19 +165,19 @@ building *building_first_of_type(building_type type)
 
 building *building_main(const building *b)
 {
-    building *part = array_item(data.buildings, b->id);
+    building *part = array_item_or_first(data.buildings, b->id);
     for (int guard = 0; guard < 9; guard++) {
         if (part->prev_part_building_id <= 0) {
             return part;
         }
-        part = array_item(data.buildings, part->prev_part_building_id);
+        part = array_item_or_first(data.buildings, part->prev_part_building_id);
     }
     return array_first(data.buildings);
 }
 
 building *building_next(building *b)
 {
-    return array_item(data.buildings, b->next_part_building_id);
+    return array_item_or_first(data.buildings, b->next_part_building_id);
 }
 
 static void fill_adjacent_types(building *b)
@@ -1166,7 +1166,7 @@ void building_save_state(buffer *buf, buffer *highest_id, buffer *highest_id_eve
     buffer *sequence, buffer *corrupt_houses)
 {
     int buf_size = sizeof(int32_t) + data.buildings.size * BUILDING_STATE_CURRENT_BUFFER_SIZE;
-    uint8_t *buf_data = malloc(buf_size);
+    uint8_t *buf_data = calloc(1, buf_size);
     buffer_init(buf, buf_data, buf_size);
     buffer_write_i32(buf, BUILDING_STATE_CURRENT_BUFFER_SIZE);
     building *b;
@@ -1183,17 +1183,27 @@ void building_save_state(buffer *buf, buffer *highest_id, buffer *highest_id_eve
     buffer_write_i32(corrupt_houses, extra.unfixable_houses);
 }
 
+static int is_valid_building(const building *b)
+{
+    return b->type > BUILDING_NONE && b->type < BUILDING_TYPE_MAX && b->size <= MAX_BUILDING_SIZE &&
+        map_grid_is_valid_offset(b->grid_offset + map_grid_delta(-1, -1)) &&
+        map_grid_is_valid_offset(b->grid_offset + map_grid_delta(b->size, b->size)) &&
+        map_grid_is_valid_offset(map_grid_offset(b->x - 1, b->y - 1)) &&
+        map_grid_is_valid_offset(map_grid_offset(b->x + b->size, b->y + b->size));
+}
+
 void building_load_state(buffer *buf, buffer *sequence, buffer *corrupt_houses, int save_version)
 {
     int building_buf_size = BUILDING_STATE_ORIGINAL_BUFFER_SIZE;
-    size_t buf_size = buf->size;
 
     if (save_version > SAVE_GAME_LAST_STATIC_VERSION) {
         building_buf_size = buffer_read_i32(buf);
-        buf_size -= 4;
     }
 
-    int buildings_to_load = (int) buf_size / building_buf_size;
+    int buildings_to_load = (int) buffer_count_records(buf, building_buf_size);
+    if (!buildings_to_load) {
+        buildings_to_load = 1; // The first building must always exist
+    }
 
     if (!array_init(data.buildings, BUILDING_ARRAY_SIZE_STEP, initialize_new_building, building_in_use) ||
         !array_expand(data.buildings, buildings_to_load)) {
@@ -1208,6 +1218,14 @@ void building_load_state(buffer *buf, buffer *sequence, buffer *corrupt_houses, 
     for (int i = 0; i < buildings_to_load; i++) {
         building *b = array_next(data.buildings);
         building_state_load_from_buffer(buf, b, building_buf_size, save_version, 0);
+        if (b->state != BUILDING_STATE_UNUSED && !is_valid_building(b)) {
+            log_error("The file is damaged: removed invalid building", 0, i);
+            memset(b, 0, sizeof(building));
+            initialize_new_building(b, i);
+        }
+        if (building_is_house(b->type)) {
+            b->subtype.house_level = calc_bound(b->subtype.house_level, HOUSE_MIN, HOUSE_MAX);
+        }
         if (b->state != BUILDING_STATE_UNUSED) {
             highest_id_in_use = i;
             fill_adjacent_types(b);

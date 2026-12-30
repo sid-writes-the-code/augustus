@@ -80,6 +80,12 @@ void map_figure_foreach(int grid_offset, void (*callback)(figure *f));
  */
 void map_figure_clear(void);
 
+/**
+ * Rebuilds the lists of figures at each tile if the loaded ones are inconsistent, which could make the game hang.
+ * Both the map and the figures must be loaded already.
+ */
+void map_figure_repair_after_load(void);
+
 void map_figure_save_state(buffer *buf);
 
 void map_figure_load_state(buffer *buf);

@@ -19,12 +19,12 @@ void buffer_reset(buffer *buf)
 
 void buffer_set(buffer *buf, size_t offset)
 {
-    buf->index = offset;
+    buf->index = offset < buf->size ? offset : buf->size;
 }
 
 static int check_size(buffer *buf, size_t size)
 {
-    if (buf->index + size > buf->size) {
+    if (size > buf->size - buf->index) {
         buf->overflow = 1;
         return 0;
     }
@@ -112,11 +112,11 @@ uint16_t buffer_read_u16(buffer *buf)
 uint32_t buffer_read_u32(buffer *buf)
 {
     if (check_size(buf, 4)) {
-        uint8_t b0 = buf->data[buf->index++];
-        uint8_t b1 = buf->data[buf->index++];
-        uint8_t b2 = buf->data[buf->index++];
-        uint8_t b3 = buf->data[buf->index++];
-        return (uint32_t) (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24));
+        uint32_t b0 = buf->data[buf->index++];
+        uint32_t b1 = buf->data[buf->index++];
+        uint32_t b2 = buf->data[buf->index++];
+        uint32_t b3 = buf->data[buf->index++];
+        return b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
     } else {
         return 0;
     }
@@ -161,14 +161,25 @@ size_t buffer_read_raw(buffer *buf, void *value, size_t max_size)
     if (size > max_size) {
         size = max_size;
     }
-    memcpy(value, &buf->data[buf->index], size);
-    buf->index += size;
+    if (size) {
+        memcpy(value, &buf->data[buf->index], size);
+        buf->index += size;
+    }
     return size;
 }
 
 void buffer_skip(buffer *buf, size_t size)
 {
-    buf->index += size;
+    if (check_size(buf, size)) {
+        buf->index += size;
+    } else {
+        buf->index = buf->size;
+    }
+}
+
+size_t buffer_count_records(const buffer *buf, int record_size)
+{
+    return record_size > 0 ? (buf->size - buf->index) / record_size : 0;
 }
 
 int buffer_at_end(buffer *buf)
@@ -179,7 +190,7 @@ int buffer_at_end(buffer *buf)
 void buffer_init_dynamic(buffer *buf, size_t size)
 {
     size += sizeof(uint32_t); // Add space for the buffer size
-    uint8_t *buf_data = malloc(size);
+    uint8_t *buf_data = calloc(1, size);
     buffer_init(buf, buf_data, size);
     buffer_write_u32(buf, (uint32_t) size);
 }
@@ -207,5 +218,7 @@ size_t buffer_load_dynamic_array(buffer *buf)
     buffer_skip(buf, 8); // Skip the buffer size and version
     size_t array_size = buffer_read_u32(buf);
     buffer_skip(buf, 4); // Skip the element size
-    return array_size;
+    // Every item takes at least one byte, so a larger array means that the file is damaged
+    size_t max_array_size = buf->size - buf->index;
+    return array_size < max_array_size ? array_size : max_array_size;
 }

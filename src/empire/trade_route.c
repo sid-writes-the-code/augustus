@@ -61,9 +61,16 @@ static void save_trade_route_array_state(buffer *buf, const trade_route_array *r
     }
 }
 
-static int load_trade_route_array_state(buffer *buf, trade_route_array *route_array, int version, int default_open_from_city)
+static int read_route_count(buffer *buf, size_t min_route_size)
 {
     int routes_to_load = buffer_read_i32(buf);
+    int max_routes = (int) buffer_count_records(buf, (int) min_route_size);
+    return routes_to_load < 0 || routes_to_load > max_routes ? max_routes : routes_to_load;
+}
+
+static int load_trade_route_array_state(buffer *buf, trade_route_array *route_array, int version, int default_open_from_city)
+{
+    int routes_to_load = read_route_count(buf, resource_total_mapped() * 4 * sizeof(int32_t));
     if (!init_trade_route_array(route_array, routes_to_load)) {
         return 0;
     }
@@ -113,8 +120,8 @@ int trade_route_init(void)
 
 int trade_route_set_open(int route_id)
 {
-    array_item(routes, route_id)->open = 1;
-    return array_item(routes, route_id)->open;
+    array_item_or_first(routes, route_id)->open = 1;
+    return array_item_or_first(routes, route_id)->open;
 }
 
 int trade_route_was_open(int route_id, int year)
@@ -123,9 +130,9 @@ int trade_route_was_open(int route_id, int year)
         return 0;
     }
     if (year == 0) {
-        return array_item(routes, route_id)->open;
+        return array_item_or_first(routes, route_id)->open;
     }
-    return array_item(trade_history[year - 1], route_id)->open;
+    return array_item_or_first(trade_history[year - 1], route_id)->open;
 }
 
 int trade_route_new(void)
@@ -146,7 +153,7 @@ int trade_route_is_valid(int route_id)
 
 void trade_route_set(int route_id, resource_type resource, int limit, int buying)
 {
-    trade_route *route = array_item(routes, route_id);
+    trade_route *route = array_item_or_first(routes, route_id);
     if (buying) {
         route->buys.limit[resource] = limit;
         route->buys.traded[resource] = 0;
@@ -158,14 +165,14 @@ void trade_route_set(int route_id, resource_type resource, int limit, int buying
 
 int trade_route_limit(int route_id, resource_type resource, int buying)
 {
-    return buying ? array_item(routes, route_id)->buys.limit[resource] :
-        array_item(routes, route_id)->sells.limit[resource];
+    return buying ? array_item_or_first(routes, route_id)->buys.limit[resource] :
+        array_item_or_first(routes, route_id)->sells.limit[resource];
 }
 
 int trade_route_traded(int route_id, resource_type resource, int buying)
 {
-    return buying ? array_item(routes, route_id)->buys.traded[resource] :
-        array_item(routes, route_id)->sells.traded[resource];
+    return buying ? array_item_or_first(routes, route_id)->buys.traded[resource] :
+        array_item_or_first(routes, route_id)->sells.traded[resource];
 }
 
 int trade_route_get_history_years_stored(void)
@@ -179,13 +186,13 @@ int trade_route_history_limit(int route_id, resource_type resource, int buying, 
         return 0;
     }
     if (year == 0) {
-        return buying ? array_item(routes, route_id)->buys.limit[resource] :
-            array_item(routes, route_id)->sells.limit[resource];
+        return buying ? array_item_or_first(routes, route_id)->buys.limit[resource] :
+            array_item_or_first(routes, route_id)->sells.limit[resource];
     }
     if (buying) {
-        return array_item(trade_history[year - 1], route_id)->buys.limit[resource];
+        return array_item_or_first(trade_history[year - 1], route_id)->buys.limit[resource];
     } else {
-        return array_item(trade_history[year - 1], route_id)->sells.limit[resource];
+        return array_item_or_first(trade_history[year - 1], route_id)->sells.limit[resource];
     }
 }
 
@@ -195,37 +202,37 @@ int trade_route_history_traded(int route_id, resource_type resource, int buying,
         return 0;
     }
     if (year == 0) {
-        if (array_item(routes, route_id)->open == 0) {
+        if (array_item_or_first(routes, route_id)->open == 0) {
             return -1;
         }
-        return buying ? array_item(routes, route_id)->buys.traded[resource] :
-            array_item(routes, route_id)->sells.traded[resource];
+        return buying ? array_item_or_first(routes, route_id)->buys.traded[resource] :
+            array_item_or_first(routes, route_id)->sells.traded[resource];
     }
-    if (array_item(trade_history[year - 1], route_id)->open == 0) {
+    if (array_item_or_first(trade_history[year - 1], route_id)->open == 0) {
         return -1;
     }
     if (buying) {
-        return array_item(trade_history[year - 1], route_id)->buys.traded[resource];
+        return array_item_or_first(trade_history[year - 1], route_id)->buys.traded[resource];
     } else {
-        return array_item(trade_history[year - 1], route_id)->sells.traded[resource];
+        return array_item_or_first(trade_history[year - 1], route_id)->sells.traded[resource];
     }
 }
 
 void trade_route_set_limit(int route_id, resource_type resource, int amount, int buying)
 {
     if (buying) {
-        array_item(routes, route_id)->buys.limit[resource] = amount;
+        array_item_or_first(routes, route_id)->buys.limit[resource] = amount;
     } else {
-        array_item(routes, route_id)->sells.limit[resource] = amount;
+        array_item_or_first(routes, route_id)->sells.limit[resource] = amount;
     }
 }
 
 static route_resource *get_route_resource(int route_id, int buying)
 {
     if (buying) {
-        return &array_item(routes, route_id)->buys;
+        return &array_item_or_first(routes, route_id)->buys;
     } else {
-        return &array_item(routes, route_id)->sells;
+        return &array_item_or_first(routes, route_id)->sells;
     }
 }
 
@@ -254,15 +261,15 @@ int trade_route_legacy_decrease_limit(int route_id, resource_type resource, int 
 void trade_route_increase_traded(int route_id, resource_type resource, int buying)
 {
     if (buying) {
-        array_item(routes, route_id)->buys.traded[resource]++;
+        array_item_or_first(routes, route_id)->buys.traded[resource]++;
     } else {
-        array_item(routes, route_id)->sells.traded[resource]++;
+        array_item_or_first(routes, route_id)->sells.traded[resource]++;
     }
 }
 
 void trade_route_reset_traded(int route_id)
 {
-    trade_route *route = array_item(routes, route_id);
+    trade_route *route = array_item_or_first(routes, route_id);
     for (resource_type r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
         route->buys.traded[r] = route->sells.traded[r] = 0;
     }
@@ -312,7 +319,7 @@ void trade_route_save_history(void)
 
 void trade_routes_save_state(buffer *trade_routes)
 {
-    uint8_t *buf_data = malloc(trade_route_array_buffer_size(&routes));
+    uint8_t *buf_data = calloc(1, trade_route_array_buffer_size(&routes));
     buffer_init(trade_routes, buf_data, trade_route_array_buffer_size(&routes));
     save_trade_route_array_state(trade_routes, &routes);
 }
@@ -326,7 +333,7 @@ void trade_routes_load_state(buffer *trade_routes, int version)
 
 void trade_history_save_state(buffer *buf)
 {
-    uint8_t *buf_data = malloc(get_trade_history_buffer_size());
+    uint8_t *buf_data = calloc(1, get_trade_history_buffer_size());
     buffer_init(buf, buf_data, get_trade_history_buffer_size());
 
     buffer_write_u8(buf, years_stored);
@@ -364,7 +371,7 @@ void trade_history_load_state(buffer *buf, int version)
 
 void trade_routes_migrate_to_buys_sells(buffer *limit, buffer *traded, int version)
 {
-    int routes_to_load = version <= SAVE_GAME_LAST_STATIC_SCENARIO_OBJECTS ? LEGACY_MAX_ROUTES : buffer_read_i32(limit);
+    int routes_to_load = version <= SAVE_GAME_LAST_STATIC_SCENARIO_OBJECTS ? LEGACY_MAX_ROUTES : read_route_count(limit, resource_total_mapped() * sizeof(int32_t));
     if (!array_init(routes, LEGACY_MAX_ROUTES, 0, 0) || !array_expand(routes, routes_to_load)) {
         log_error("Unable to create memory for trade routes. The game will now crash.", 0, 0);
         return;

@@ -285,9 +285,10 @@ static void set_assets_directory(void)
             continue;
 #else
             char arg0_dir[FILE_NAME_MAX];
-            if (readlink("/proc/self/exe" /* Linux */, arg0_dir, FILE_NAME_MAX) == -1) {
-                if (readlink("/proc/curproc/file" /* FreeBSD */, arg0_dir, FILE_NAME_MAX) == -1) {
-                    if (readlink("/proc/self/path/a.out" /* Solaris */, arg0_dir, FILE_NAME_MAX) == -1) {
+            memset(arg0_dir, 0, FILE_NAME_MAX); // readlink does not terminate the string
+            if (readlink("/proc/self/exe" /* Linux */, arg0_dir, FILE_NAME_MAX - 1) == -1) {
+                if (readlink("/proc/curproc/file" /* FreeBSD */, arg0_dir, FILE_NAME_MAX - 1) == -1) {
+                    if (readlink("/proc/self/path/a.out" /* Solaris */, arg0_dir, FILE_NAME_MAX - 1) == -1) {
                         continue;
                     }
                 }
@@ -301,15 +302,16 @@ static void set_assets_directory(void)
             continue;
 #else
             char arg0_dir[FILE_NAME_MAX];
-            if (readlink("/proc/self/exe" /* Linux */, arg0_dir, FILE_NAME_MAX) == -1) {
-                if (readlink("/proc/curproc/file" /* FreeBSD */, arg0_dir, FILE_NAME_MAX) == -1) {
-                    if (readlink("/proc/self/path/a.out" /* Solaris */, arg0_dir, FILE_NAME_MAX) == -1) {
+            memset(arg0_dir, 0, FILE_NAME_MAX); // readlink does not terminate the string
+            if (readlink("/proc/self/exe" /* Linux */, arg0_dir, FILE_NAME_MAX - 1) == -1) {
+                if (readlink("/proc/curproc/file" /* FreeBSD */, arg0_dir, FILE_NAME_MAX - 1) == -1) {
+                    if (readlink("/proc/self/path/a.out" /* Solaris */, arg0_dir, FILE_NAME_MAX - 1) == -1) {
                         continue;
                     }
                 }
             }
             dirname(arg0_dir);
-            if (snprintf(assets_directory, FILE_NAME_MAX, "%s/../share/augustus-game", arg0_dir) > FILE_NAME_MAX) {
+            if (snprintf(assets_directory, FILE_NAME_MAX, "%s/../share/augustus-game", arg0_dir) >= FILE_NAME_MAX) {
                 log_error("Path too long", arg0_dir, 0);
                 continue;
             }
@@ -346,6 +348,7 @@ int platform_file_manager_list_directory_contents(
     }
 
     const file_name *current_dir;
+    char full_asset_path[FILE_NAME_MAX];
     size_t assets_directory_length = strlen(ASSETS_DIRECTORY);
 
     if (!dir || !*dir || strcmp(dir, ".") == 0) {
@@ -355,7 +358,6 @@ int platform_file_manager_list_directory_contents(
         if (strlen(dir) == assets_directory_length) {
             current_dir = set_file_name(assets_directory);
         } else {
-            char full_asset_path[FILE_NAME_MAX];
             // Prevent double slashes as they may not work
             if (*assets_directory && assets_directory[strlen(assets_directory) - 1] == '/' &&
                 dir[assets_directory_length] == '/') {
@@ -401,8 +403,8 @@ int platform_file_manager_list_directory_contents(
     while ((entry = fs_dir_read(d)) != 0) {
         const char *name = dir_entry_name(entry->d_name);
         const file_name *full_path = 0;
+        char full_name[FILE_NAME_MAX];
         if (dir && *dir && strcmp(dir, ".") != 0) {
-            char full_name[FILE_NAME_MAX];
             snprintf(full_name, FILE_NAME_MAX, "%s/%s", dir, name);
             full_path = set_file_name(full_name);
         }

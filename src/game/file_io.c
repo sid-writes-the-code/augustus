@@ -75,6 +75,7 @@
 #define COMPRESS_BUFFER_INITIAL_SIZE 1000000
 #define UNCOMPRESSED 0x80000000
 #define PIECE_SIZE_DYNAMIC 0
+#define PIECE_MAX_DYNAMIC_SIZE (256 * 1024 * 1024) // Far more than any real file needs
 #define GRID_SIZE_BUF_U8 GRID_SIZE * GRID_SIZE
 #define GRID_SIZE_BUF_U16 GRID_SIZE * GRID_SIZE * 2
 #define GRID_SIZE_BUF_U32 GRID_SIZE * GRID_SIZE * 4
@@ -84,6 +85,12 @@ typedef struct {
     int compressed;
     int dynamic;
 } file_piece;
+
+typedef enum {
+    DYNAMIC_PIECE_INVALID = -1,
+    DYNAMIC_PIECE_EMPTY = 0,
+    DYNAMIC_PIECE_READY = 1
+} dynamic_piece_status;
 
 typedef struct {
     buffer *resource_version;
@@ -330,9 +337,11 @@ static void init_file_piece(file_piece *piece, int size, int compressed)
     if (piece->dynamic) {
         buffer_init(&piece->buf, 0, 0);
     } else {
-        void *data = malloc(size);
-        memset(data, 0, size);
-        buffer_init(&piece->buf, data, size);
+        void *data = calloc(size, 1);
+        if (!data) {
+            log_error("Unable to allocate memory for a file piece of size", 0, size);
+        }
+        buffer_init(&piece->buf, data, data ? size : 0);
     }
 }
 
@@ -974,6 +983,7 @@ static void savegame_load_from_state(savegame_state *state, savegame_version_t v
     map_desirability_load_state(state->desirability_grid);
     map_elevation_load_state(state->elevation_grid);
     figure_load_state(state->figures, state->figure_sequence, version);
+    map_figure_repair_after_load();
     figure_route_load_state(state->route_figures, state->route_paths, version);
     formations_load_state(state->formations, state->formation_totals, version);
 
@@ -1034,7 +1044,7 @@ static void savegame_load_from_state(savegame_state *state, savegame_version_t v
         } else {
             trade_history_clear_state();
         }
-    } else {
+    } else if (state->trade_route_limit && state->trade_route_traded) {
         trade_routes_migrate_to_buys_sells(state->trade_route_limit, state->trade_route_traded, version);
         trade_history_clear_state();
     }
@@ -1245,7 +1255,7 @@ static int read_compressed_chunk_from_buffer(buffer *buf, void *dst, size_t byte
     if ((unsigned int) input_size == UNCOMPRESSED) {
         return buffer_read_raw(buf, dst, (int) bytes_to_read) == bytes_to_read;
     } else {
-        if (!core_memory_block_ensure_size(compress_buffer, input_size)) {
+        if (input_size < 0 || !core_memory_block_ensure_size(compress_buffer, input_size)) {
             return 0;
         }
         if (buffer_read_raw(buf, compress_buffer->memory, input_size) != input_size) {
@@ -1268,7 +1278,7 @@ static int read_compressed_chunk(FILE *fp, void *dst, size_t bytes_to_read, int 
     if ((unsigned int) input_size == UNCOMPRESSED) {
         return fread(dst, 1, bytes_to_read, fp) == bytes_to_read;
     } else {
-        if (!core_memory_block_ensure_size(compress_buffer, input_size)) {
+        if (input_size < 0 || !core_memory_block_ensure_size(compress_buffer, input_size)) {
             return 0;
         }
         if (fread(compress_buffer->memory, 1, input_size, fp) != input_size) {
@@ -1308,32 +1318,22 @@ static int write_compressed_chunk(FILE *fp, void *buf, size_t bytes_to_write, me
     return 1;
 }
 
-static int prepare_dynamic_piece_from_file(FILE *fp, file_piece *piece)
+static dynamic_piece_status prepare_dynamic_piece(file_piece *piece, int size)
 {
-    if (piece->dynamic) {
-        int size = read_int32(fp);
-        if (!size) {
-            return 0;
-        }
-        uint8_t *data = malloc(size);
-        memset(data, 0, size);
-        buffer_init(&piece->buf, data, size);
+    if (!size) {
+        return DYNAMIC_PIECE_EMPTY;
     }
-    return 1;
-}
-
-static int prepare_dynamic_piece_from_buffer(buffer *buf, file_piece *piece)
-{
-    if (piece->dynamic) {
-        int size = buffer_read_i32(buf);
-        if (!size) {
-            return 0;
-        }
-        uint8_t *data = malloc(size);
-        memset(data, 0, size);
-        buffer_init(&piece->buf, data, size);
+    if (size < 0 || size > PIECE_MAX_DYNAMIC_SIZE) {
+        log_error("The file is damaged: invalid piece size", 0, size);
+        return DYNAMIC_PIECE_INVALID;
     }
-    return 1;
+    uint8_t *data = calloc(size, 1);
+    if (!data) {
+        log_error("Unable to allocate memory for a file piece of size", 0, size);
+        return DYNAMIC_PIECE_INVALID;
+    }
+    buffer_init(&piece->buf, data, size);
+    return DYNAMIC_PIECE_READY;
 }
 
 static int get_scenario_version_from_buffer(buffer *buf)
@@ -1365,8 +1365,14 @@ static int load_scenario_from_buffer(buffer *buf)
     for (int i = 0; i < scenario_data.num_pieces; i++) {
         file_piece *piece = &scenario_data.pieces[i];
         int result = 0;
-        if (!prepare_dynamic_piece_from_buffer(buf, piece)) {
-            continue;
+        if (piece->dynamic) {
+            dynamic_piece_status status = prepare_dynamic_piece(piece, buffer_read_i32(buf));
+            if (status == DYNAMIC_PIECE_EMPTY) {
+                continue;
+            } else if (status == DYNAMIC_PIECE_INVALID) {
+                core_memory_block_free(&compress_buffer);
+                return 0;
+            }
         }
         if (piece->compressed) {
             result = read_compressed_chunk_from_buffer(buf, piece->buf.data, piece->buf.size, 1, &compress_buffer);
@@ -1394,6 +1400,7 @@ static int load_scenario_to_buffers(const char *filename)
     init_scenario_data(version);
     if (version > SCENARIO_CURRENT_VERSION) {
         log_error("Scenario version incompatible with current version, got version", 0, version);
+        file_close(fp);
         return 0;
     }
     memory_block compress_buffer;
@@ -1401,8 +1408,15 @@ static int load_scenario_to_buffers(const char *filename)
     for (int i = 0; i < scenario_data.num_pieces; i++) {
         file_piece *piece = &scenario_data.pieces[i];
         int result = 0;
-        if (!prepare_dynamic_piece_from_file(fp, piece)) {
-            continue;
+        if (piece->dynamic) {
+            dynamic_piece_status status = prepare_dynamic_piece(piece, read_int32(fp));
+            if (status == DYNAMIC_PIECE_EMPTY) {
+                continue;
+            } else if (status == DYNAMIC_PIECE_INVALID) {
+                file_close(fp);
+                core_memory_block_free(&compress_buffer);
+                return 0;
+            }
         }
         if (piece->compressed) {
             result = read_compressed_chunk(fp, piece->buf.data, piece->buf.size, 1, &compress_buffer);
@@ -1428,6 +1442,10 @@ int game_file_io_read_scenario_from_buffer(buffer *buf)
     if (!load_scenario_from_buffer(buf)) {
         return 0;
     }
+    if (!scenario_map_data_is_valid(scenario_data.state.scenario, scenario_data.version)) {
+        log_error("The scenario is damaged: invalid map size or climate", 0, 0);
+        return 0;
+    }
     scenario_load_from_state(&scenario_data.state, scenario_data.version);
     return 1;
 }
@@ -1436,6 +1454,10 @@ int game_file_io_read_scenario(const char *filename)
 {
     log_info("Loading scenario", filename, 0);
     if (!load_scenario_to_buffers(filename)) {
+        return 0;
+    }
+    if (!scenario_map_data_is_valid(scenario_data.state.scenario, scenario_data.version)) {
+        log_error("The scenario is damaged: invalid map size or climate", 0, 0);
         return 0;
     }
     scenario_load_from_state(&scenario_data.state, scenario_data.version);
@@ -1495,6 +1517,9 @@ static void set_viewport(int *x, int *y, int *width, int *height)
 static int read_scenario_info(saved_game_info *info)
 {
     const scenario_state *state = &scenario_data.state;
+    if (!scenario_map_data_is_valid(state->scenario, scenario_data.version)) {
+        return SAVEGAME_STATUS_INVALID;
+    }
 
     scenario_description_from_buffer(state->scenario, info->description, scenario_data.version);
     info->image_id = scenario_image_id_from_buffer(state->scenario, scenario_data.version);
@@ -1543,11 +1568,10 @@ static int read_scenario_info(saved_game_info *info)
 
 int game_file_io_read_scenario_info(const char *filename, saved_game_info *info)
 {
-    memset(info, 0, sizeof(saved_game_info));
-
     if (!info) {
         return SAVEGAME_STATUS_INVALID;
     }
+    memset(info, 0, sizeof(saved_game_info));
 
     if (!load_scenario_to_buffers(filename)) {
         if (scenario_data.version > SCENARIO_CURRENT_VERSION) {
@@ -1561,11 +1585,10 @@ int game_file_io_read_scenario_info(const char *filename, saved_game_info *info)
 
 int game_file_io_read_scenario_info_from_buffer(buffer *buf, saved_game_info *info)
 {
-    memset(info, 0, sizeof(saved_game_info));
-
     if (!info) {
         return SAVEGAME_STATUS_INVALID;
     }
+    memset(info, 0, sizeof(saved_game_info));
     if (!load_scenario_from_buffer(buf)) {
         if (scenario_data.version > SCENARIO_CURRENT_VERSION) {
             return SAVEGAME_STATUS_NEWER_VERSION;
@@ -1619,8 +1642,14 @@ static int savegame_read_from_buffer(buffer *buf, savegame_version_t version)
     for (int i = 0; i < savegame_data.num_pieces; i++) {
         file_piece *piece = &savegame_data.pieces[i];
         size_t result = 0;
-        if (!prepare_dynamic_piece_from_buffer(buf, piece)) {
-            continue;
+        if (piece->dynamic) {
+            dynamic_piece_status status = prepare_dynamic_piece(piece, buffer_read_i32(buf));
+            if (status == DYNAMIC_PIECE_EMPTY) {
+                continue;
+            } else if (status == DYNAMIC_PIECE_INVALID) {
+                core_memory_block_free(&compress_buffer);
+                return 0;
+            }
         }
         if (piece->compressed) {
             result = read_compressed_chunk_from_buffer(buf, piece->buf.data, piece->buf.size,
@@ -1647,8 +1676,14 @@ static int savegame_read_from_file(FILE *fp, savegame_version_t version)
     for (int i = 0; i < savegame_data.num_pieces; i++) {
         file_piece *piece = &savegame_data.pieces[i];
         int result = 0;
-        if (!prepare_dynamic_piece_from_file(fp, piece)) {
-            continue;
+        if (piece->dynamic) {
+            dynamic_piece_status status = prepare_dynamic_piece(piece, read_int32(fp));
+            if (status == DYNAMIC_PIECE_EMPTY) {
+                continue;
+            } else if (status == DYNAMIC_PIECE_INVALID) {
+                core_memory_block_free(&compress_buffer);
+                return 0;
+            }
         }
         if (piece->compressed) {
             result = read_compressed_savegame_chunk(fp, piece->buf.data, piece->buf.size, version, &compress_buffer);
@@ -1726,6 +1761,16 @@ static int get_savegame_versions(FILE *fp, savegame_version_t *save_version, res
     return 1;
 }
 
+static int savegame_map_data_is_valid(savegame_version_t version)
+{
+    const savegame_state *state = &savegame_data.state;
+    scenario_version_t scenario_version = save_version_to_scenario_version(version, state->scenario_version);
+    if (state->scenario_version) {
+        buffer_reset(state->scenario_version); // It is read again when the game is loaded
+    }
+    return scenario_map_data_is_valid(state->scenario, scenario_version);
+}
+
 int game_file_io_read_save_game_from_buffer(buffer *buf)
 {
     int result = 0;
@@ -1741,7 +1786,7 @@ int game_file_io_read_save_game_from_buffer(buffer *buf)
         init_savegame_data(save_version);
         result = savegame_read_from_buffer(buf, save_version);
     }
-    if (!result) {
+    if (!result || !savegame_map_data_is_valid(save_version)) {
         log_error("Unable to load game, incompatible savefile.", 0, 0);
         return FILE_LOAD_WRONG_FILE_FORMAT;
     }
@@ -1776,7 +1821,7 @@ int game_file_io_read_saved_game(const char *filename, int offset)
         result = savegame_read_from_file(fp, save_version);
     }
     file_close(fp);
-    if (!result) {
+    if (!result || !savegame_map_data_is_valid(save_version)) {
         log_error("Unable to load game, incompatible savefile.", 0, 0);
         return FILE_LOAD_WRONG_FILE_FORMAT;
     }
@@ -1853,8 +1898,13 @@ static void get_saved_game_origin(saved_game_info *info, const savegame_state *s
         return;
     }
 
+    if (campaign_name_length > FILE_NAME_MAX - 1) {
+        campaign_name_length = FILE_NAME_MAX - 1;
+    }
+
     info->origin.type = SAVEGAME_FROM_CUSTOM_CAMPAIGN;
     buffer_read_raw(state->campaign_name, info->origin.campaign_name, campaign_name_length);
+    info->origin.campaign_name[campaign_name_length] = 0;
     file_remove_extension(info->origin.campaign_name);
 }
 
@@ -1862,6 +1912,9 @@ static savegame_load_status savegame_read_file_info(saved_game_info *info, saveg
 {
     const savegame_state *state = &savegame_data.state;
     scenario_version_t scenario_version = save_version_to_scenario_version(version, state->scenario_version);
+    if (!scenario_map_data_is_valid(state->scenario, scenario_version)) {
+        return SAVEGAME_STATUS_INVALID;
+    }
 
     city_data_load_basic_info(state->city_data, &info->population, &info->treasury,
         &minimap_data.caravanserai_id, version);
@@ -1918,8 +1971,6 @@ static savegame_load_status savegame_read_file_info(saved_game_info *info, saveg
 
 int game_file_io_read_saved_game_info(const char *filename, int offset, saved_game_info *info)
 {
-    memset(info, 0, sizeof(saved_game_info));
-
     if (!info) {
         return SAVEGAME_STATUS_INVALID;
     }
@@ -1954,11 +2005,10 @@ int game_file_io_read_saved_game_info(const char *filename, int offset, saved_ga
 
 int game_file_io_read_saved_game_info_from_buffer(buffer *buf, saved_game_info *info)
 {
-    memset(info, 0, sizeof(saved_game_info));
-
     if (!info) {
         return SAVEGAME_STATUS_INVALID;
     }
+    memset(info, 0, sizeof(saved_game_info));
     int result = 0;
     savegame_version_t save_version;
     resource_version_t resource_version;

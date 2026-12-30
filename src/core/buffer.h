@@ -149,6 +149,16 @@ size_t buffer_read_raw(buffer *buffer, void *value, size_t max_size);
 void buffer_skip(buffer *buffer, size_t size);
 
 /**
+ * Counts how many whole records are left in the buffer, starting at the current position.
+ * Use this instead of dividing by a record size that was read from a file, which can be zero or negative if the
+ * file is damaged.
+ * @param buf Buffer
+ * @param record_size Size of each record
+ * @return Number of records, or 0 if the record size is invalid
+ */
+size_t buffer_count_records(const buffer *buf, int record_size);
+
+/**
  * Returns whether the pointer of this buffer is at the end of the buffer
  * @param buffer Buffer
  * @return True if pointer is at end of buffer, false otherwise

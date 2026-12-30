@@ -133,6 +133,7 @@ static void (*figure_action_callbacks[])(figure *f) = {
 void figure_action_handle(void)
 {
     city_figures_reset();
+    figure_service_reset_plague_status();
     city_entertainment_set_hippodrome_has_race(0);
     for (unsigned int i = 1; i < figure_count(); i++) {
         figure *f = figure_get(i);

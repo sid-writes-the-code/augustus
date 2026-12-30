@@ -11,6 +11,7 @@
  * SMK description from: https://wiki.multimedia.cx/index.php?title=Smacker
  */
 
+#define MAX_DIMENSION 4096
 #define HEADER_SIZE 104
 #define MAX_TRACKS 7
 #define MAX_PALETTE 256
@@ -43,8 +44,10 @@ typedef struct huffnode8_t {
     uint8_t value;
 } huffnode8;
 
+#define MAX_TREE8_NODES 512
+
 typedef struct hufftree8_t {
-    huffnode8 nodes[512];
+    huffnode8 nodes[MAX_TREE8_NODES];
     int size;
 } hufftree8;
 
@@ -140,7 +143,7 @@ static inline void *clear_malloc(size_t s)
 
 static int32_t read_i32(uint8_t *data)
 {
-    return (int32_t) (data[0] | (data[1] << 8) | (data[2] << 16) | (data[3] << 24));
+    return (int32_t) (data[0] | (data[1] << 8) | (data[2] << 16) | ((uint32_t) data[3] << 24));
 }
 
 // Bitstream functions
@@ -190,11 +193,21 @@ static inline uint8_t read_byte(bitstream *bs)
 
 static huffnode8 *build_tree8_nodes(bitstream *bs, hufftree8 *tree)
 {
+    if (tree->size >= MAX_TREE8_NODES) {
+        log_error("SMK: 8-bit tree is too large", 0, 0);
+        return NULL;
+    }
     huffnode8 *node = &tree->nodes[tree->size++];
     if (read_bit(bs)) {
         node->is_leaf = 0;
         node->b[0] = build_tree8_nodes(bs, tree);
+        if (!node->b[0]) {
+            return NULL;
+        }
         node->b[1] = build_tree8_nodes(bs, tree);
+        if (!node->b[1]) {
+            return NULL;
+        }
     } else {
         node->is_leaf = 1;
         node->value = read_byte(bs);
@@ -210,7 +223,10 @@ static hufftree8 *create_tree8(bitstream *bs)
             log_error("SMK: no memory for 8-bit tree", 0, 0);
             return NULL;
         }
-        build_tree8_nodes(bs, tree);
+        if (!build_tree8_nodes(bs, tree)) {
+            free(tree);
+            return NULL;
+        }
         if (read_bit(bs) != 0) {
             log_error("SMK: 8-bit tree not closed", 0, 0);
             free(tree);
@@ -257,7 +273,7 @@ static void free_tree16(hufftree16 *tree)
         return;
     }
     for (int i = 0; i < 3; i++) {
-        if (!tree->escape_nodes[i]->is_leaf) {
+        if (tree->escape_nodes[i] && !tree->escape_nodes[i]->is_leaf) {
             // Free manually allocated node because it's not in the tree
             free(tree->escape_nodes[i]);
         }
@@ -309,6 +325,8 @@ static hufftree16 *create_tree16(bitstream *bs, hufftree8 *low, hufftree8 *high)
     hufftree16 *tree = (hufftree16 *) clear_malloc(sizeof(hufftree16));
     if (!tree) {
         log_error("SMK: no memory for 16-bit tree", 0, 0);
+        free_tree8(low);
+        free_tree8(high);
         return NULL;
     }
     tree->low = low;
@@ -320,6 +338,8 @@ static hufftree16 *create_tree16(bitstream *bs, hufftree8 *low, hufftree8 *high)
     }
     tree->root = build_tree16_nodes(bs, tree);
     if (!tree->root) {
+        free_tree8(low);
+        free_tree8(high);
         free(tree);
         return NULL;
     }
@@ -422,9 +442,17 @@ static int read_header(smacker s)
         // 10 FPS = 0.1 sec per frame = 100,000 microseconds
         s->us_per_frame = 100000;
     }
+    if (s->width <= 0 || s->height <= 0 || s->width > MAX_DIMENSION || s->height > MAX_DIMENSION || s->frames <= 0) {
+        log_error("SMK: invalid video dimensions", 0, 0);
+        return 0;
+    }
     s->flags = read_i32(&header[20]);
     for (int i = 0; i < MAX_TRACKS; i++) {
         s->audio_size[i] = read_i32(&header[24 + 4 * i]);
+        if (s->audio_size[i] < 0) {
+            log_error("SMK: invalid audio track size", 0, i);
+            return 0;
+        }
     }
     s->trees_size = read_i32(&header[52]);
     // 56 - 72: skip mmap_size, mclr_size, full_size, type_size
@@ -471,6 +499,11 @@ static int read_frame_info(smacker s)
     for (int i = 0; i < s->frames; i++) {
         // Clear first two flag bits in-place (and flip endian-ness if necessary)
         s->frame_sizes[i] = read_i32(&data[4 * i]) & 0xfffffffc;
+        if (s->frame_sizes[i] < 0) {
+            log_error("SMK: invalid frame size", 0, i);
+            free_frame_info(s);
+            return 0;
+        }
         s->frame_offsets[i] = offset;
         offset += (long) s->frame_sizes[i];
     }
@@ -496,7 +529,8 @@ static int read_trees_data(smacker s)
 
 static int allocate_frame_memory(smacker s)
 {
-    s->frame_data.video = clear_malloc(sizeof(uint8_t) * s->width * s->height);
+    // Frames are decoded in blocks of 4x4 pixels, which can go past the last row and column
+    s->frame_data.video = clear_malloc(sizeof(uint8_t) * (s->width * (s->height + 3) + 3));
     if (!s->frame_data.video) {
         log_error("SMK: no memory for video frame", 0, 0);
         return 0;
@@ -634,17 +668,25 @@ static int decode_audio_track(smacker s, int track, uint8_t *data, int length)
 {
     if ((s->audio_rate[track] & AUDIO_FLAG_COMPRESSED) == 0) {
         // Uncompressed data, just copy and return
+        if (length < 0 || length > s->audio_size[track]) {
+            log_error("SMK: audio frame is too large", 0, track);
+            s->frame_data.audio_len[track] = 0;
+            return 0;
+        }
         memcpy(s->frame_data.audio[track], data, length);
         s->frame_data.audio_len[track] = length;
         return 0;
     }
 
+    s->frame_data.audio_len[track] = 0;
+    if (length < 4) {
+        return 0;
+    }
     int32_t uncompressed_length = read_i32(data);
 
     bitstream bstream;
     bitstream *bs = bitstream_init(&bstream, &data[4], length - 4);
     if (!read_bit(bs)) {
-        s->frame_data.audio_len[track] = 0;
         return 0;
     }
 
@@ -664,6 +706,12 @@ static int decode_audio_track(smacker s, int track, uint8_t *data, int length)
     int channels = is_stereo ? 2 : 1;
     int rate_bytes = is_16bit ? 2 : 1;
     int num_trees = channels * rate_bytes;
+    // Whole samples for all channels are written each time, starting with one that is always there
+    if (uncompressed_length < num_trees || uncompressed_length > s->audio_size[track] ||
+        uncompressed_length % num_trees != 0) {
+        log_error("SMK: invalid audio frame size", 0, uncompressed_length);
+        return 0;
+    }
     hufftree8 *trees[4];
     if (!read_audio_frame_trees(bs, trees, num_trees)) {
         log_error("SMK: unable to read audio huffman trees", 0, 0);
@@ -706,6 +754,9 @@ static int decode_audio_track(smacker s, int track, uint8_t *data, int length)
         }
         s->frame_data.audio_len[track] = index;
     }
+    for (int i = 0; i < num_trees; i++) {
+        free_tree8(trees[i]);
+    }
     return 1;
 }
 
@@ -728,6 +779,9 @@ static int decode_palette(smacker s, uint8_t *data, int length)
         } else if (data[index] & 0x40) {
             // Copy from 'offset' position in previous palette
             int num_entries = 1 + (data[index] & 0x3f);
+            if (index + 1 >= length) {
+                return 0;
+            }
             int offset = data[index + 1];
             if (num_entries + color_index > MAX_PALETTE || num_entries + offset > MAX_PALETTE) {
                 log_error("SMK: invalid palette data", 0, 0);
@@ -738,6 +792,9 @@ static int decode_palette(smacker s, uint8_t *data, int length)
             index += 2;
         } else {
             // Literal color
+            if (index + 2 >= length) {
+                break;
+            }
             new_palette[color_index] =
                 (PALETTE_MAP[data[index] & 0x3f] << 16) |
                 (PALETTE_MAP[data[index + 1] & 0x3f] << 8) |
@@ -848,7 +905,12 @@ static smacker_frame_status decode_frame(smacker s)
     uint8_t frame_type = s->frame_types[frame_id];
     int data_index = 0;
     if (frame_type & 0x01) {
-        int palette_size = frame_data[0] * 4;
+        int palette_size = s->frame_sizes[frame_id] > 0 ? frame_data[0] * 4 : 0;
+        if (palette_size <= 0 || palette_size > s->frame_sizes[frame_id]) {
+            log_error("SMK: invalid palette size", 0, frame_id);
+            free_frame_data(frame_data);
+            return SMACKER_FRAME_ERROR;
+        }
         if (!decode_palette(s, &frame_data[1], palette_size - 1)) {
             free_frame_data(frame_data);
             return SMACKER_FRAME_ERROR;
@@ -857,7 +919,13 @@ static smacker_frame_status decode_frame(smacker s)
     }
     for (int i = 0; i < MAX_TRACKS; i++) {
         if (frame_type & (1 << (i + 1))) {
-            int track_length = read_i32(&frame_data[data_index]);
+            int bytes_left = s->frame_sizes[frame_id] - data_index;
+            int track_length = bytes_left >= 4 ? read_i32(&frame_data[data_index]) : 0;
+            if (track_length < 4 || track_length > bytes_left || !s->frame_data.audio[i]) {
+                log_error("SMK: invalid audio data in frame", 0, frame_id);
+                free_frame_data(frame_data);
+                return SMACKER_FRAME_ERROR;
+            }
             decode_audio_track(s, i, &frame_data[data_index + 4], track_length - 4);
             data_index += track_length;
         } else {

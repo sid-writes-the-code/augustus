@@ -56,7 +56,7 @@ void empire_city_clear_all(void)
 
 empire_city *empire_city_get(int city_id)
 {
-    return array_item(cities, city_id);
+    return array_item_or_first(cities, city_id);
 }
 
 empire_city *empire_city_get_new(void)
@@ -66,12 +66,12 @@ empire_city *empire_city_get_new(void)
 
 void empire_city_remove(int city_id)
 {
-    array_item(cities, city_id)->in_use = 0;
+    array_item_or_first(cities, city_id)->in_use = 0;
 }
 
 int empire_city_get_route_id(int city_id)
 {
-    return array_item(cities, city_id)->route_id;
+    return array_item_or_first(cities, city_id)->route_id;
 }
 
 int empire_city_get_id_by_name(const uint8_t *city_name)
@@ -475,7 +475,7 @@ static int generate_trader(int city_id, empire_city *city)
 
 void empire_city_open_trade(int city_id, int apply_cost)
 {
-    empire_city *city = array_item(cities, city_id);
+    empire_city *city = array_item_or_first(cities, city_id);
     full_empire_object *full = empire_object_get_full(city->empire_object_id);
     if (apply_cost) {
         city_finance_process_sundry(city->cost_to_open);
@@ -520,7 +520,7 @@ void empire_city_generate_trader(void)
 
 void empire_city_remove_trader(int city_id, int figure_id)
 {
-    empire_city *city = array_item(cities, city_id);
+    empire_city *city = array_item_or_first(cities, city_id);
     for (int i = 0; i < EMPIRE_CITY_MAX_TRADERS; i++) {
         if (city->trader_figure_ids[i] == figure_id) {
             city->trader_figure_ids[i] = 0;
@@ -530,17 +530,17 @@ void empire_city_remove_trader(int city_id, int figure_id)
 
 void empire_city_set_vulnerable(int city_id)
 {
-    array_item(cities, city_id)->type = EMPIRE_CITY_VULNERABLE_ROMAN;
+    array_item_or_first(cities, city_id)->type = EMPIRE_CITY_VULNERABLE_ROMAN;
 }
 
 void empire_city_set_foreign(int city_id)
 {
-    array_item(cities, city_id)->type = EMPIRE_CITY_DISTANT_FOREIGN;
+    array_item_or_first(cities, city_id)->type = EMPIRE_CITY_DISTANT_FOREIGN;
 }
 
 void empire_city_set_type(int city_id, empire_city_type type)
 {
-    empire_city *city = array_item(cities, city_id);
+    empire_city *city = array_item_or_first(cities, city_id);
     city->type = type;
     empire_object_get_full(city->empire_object_id)->city_type = type;
 }
@@ -583,7 +583,7 @@ const uint8_t *empire_city_get_name(const empire_city *city)
 void empire_city_save_state(buffer *buf)
 {
     int buf_size = sizeof(int32_t) + cities.size * EMPIRE_CITY_CURRENT_BUF_SIZE;
-    uint8_t *buf_data = malloc(buf_size);
+    uint8_t *buf_data = calloc(1, buf_size);
     buffer_init(buf, buf_data, buf_size);
     buffer_write_i32(buf, EMPIRE_CITY_CURRENT_BUF_SIZE);
 
@@ -711,7 +711,10 @@ void empire_city_load_state(buffer *buf, int version)
     if (version <= SAVE_GAME_LAST_STATIC_SCENARIO_OBJECTS) {
         cities_to_load = LEGACY_MAX_CITIES;
     } else {
-        cities_to_load = (int) (buf->size - sizeof(int32_t)) / buffer_read_i32(buf);
+        cities_to_load = (int) buffer_count_records(buf, buffer_read_i32(buf));
+        if (!cities_to_load) {
+            cities_to_load = 1; // The first city must always exist
+        }
     }
 
     if (!array_init(cities, CITIES_ARRAY_SIZE_STEP, 0, city_in_use) ||

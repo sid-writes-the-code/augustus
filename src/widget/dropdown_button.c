@@ -82,8 +82,11 @@ static int get_option_y(const dropdown_button *dd, const complex_button *origin,
 /* --- Helper to set anchor visual parameters to match selected option --- */
 static void update_anchor(dropdown_button *dd)
 {
+    if (!dd) {
+        return;
+    }
     int index = dd->selected_index;
-    if (!dd || dd->num_buttons == 0 || index < 1 || index >= (int) dd->num_buttons) {
+    if (dd->num_buttons == 0 || index < 1 || index >= (int) dd->num_buttons) {
         return;
     }
 

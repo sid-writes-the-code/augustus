@@ -112,15 +112,15 @@ int building_storage_get_building_id(int storage_id)
     if (storage_id < 0 || (unsigned int) storage_id >= storages.size) {
         return 0;
     }
-    return array_item(storages, storage_id)->building_id;
+    return array_item_or_first(storages, storage_id)->building_id;
 }
 
 int building_storage_restore(int storage_id)
 {
-    if (array_item(storages, storage_id)->in_use) {
+    if (array_item_or_first(storages, storage_id)->in_use) {
         return 0;
     }
-    array_item(storages, storage_id)->in_use = 1;
+    array_item_or_first(storages, storage_id)->in_use = 1;
     if ((unsigned int) storage_id >= storages.size) {
         storages.size = storage_id + 1;
     }
@@ -132,35 +132,35 @@ int building_storage_change_building(int storage_id, int building_id)
     if (storage_id < 0 || (unsigned int) storage_id >= storages.size) {
         return 0;
     }
-    array_item(storages, storage_id)->building_id = building_id;
+    array_item_or_first(storages, storage_id)->building_id = building_id;
     building_get(building_id)->storage_id = storage_id; // set for the main entry
     return 1;
 }
 
 void building_storage_delete(int storage_id)
 {
-    array_item(storages, storage_id)->in_use = 0;
+    array_item_or_first(storages, storage_id)->in_use = 0;
     array_trim(storages);
 }
 
 const building_storage *building_storage_get(int storage_id)
 {
-    return &array_item(storages, storage_id)->storage;
+    return &array_item_or_first(storages, storage_id)->storage;
 }
 
 const data_storage *building_storage_get_array_entry(int storage_id)
 {
-    return array_item(storages, storage_id);
+    return array_item_or_first(storages, storage_id);
 }
 
 void building_storage_set_data(int storage_id, building_storage new_data)
 {
-    array_item(storages, storage_id)->storage = new_data;
+    array_item_or_first(storages, storage_id)->storage = new_data;
 }
 
 void building_storage_toggle_empty_all(int storage_id)
 {
-    array_item(storages, storage_id)->storage.empty_all ^= 1;
+    array_item_or_first(storages, storage_id)->storage.empty_all ^= 1;
 }
 
 int building_storage_get_empty_all(int building_id)
@@ -170,7 +170,7 @@ int building_storage_get_empty_all(int building_id)
     if (storage_id >= storages.size) {
         return 0;
     }
-    return array_item(storages, storage_id)->storage.empty_all;
+    return array_item_or_first(storages, storage_id)->storage.empty_all;
 }
 
 int building_storage_count_stored_resource_types(int building_id)
@@ -265,7 +265,7 @@ resource_type building_storage_get_highest_quantity_resource(building *b)
 
 void building_storage_cycle_resource_state(int storage_id, resource_type resource_id, int reverse_order)
 {
-    resource_storage_entry *entry = &array_item(storages, storage_id)->storage.resource_state[resource_id];
+    resource_storage_entry *entry = &array_item_or_first(storages, storage_id)->storage.resource_state[resource_id];
     int num_states = BUILDING_STORAGE_STATE_MAX;
     int ordered[BUILDING_STORAGE_STATE_MAX] = { BUILDING_STORAGE_STATE_NOT_ACCEPTING, BUILDING_STORAGE_STATE_ACCEPTING,
         BUILDING_STORAGE_STATE_GETTING, BUILDING_STORAGE_STATE_MAINTAINING };
@@ -313,7 +313,7 @@ void building_storage_set_permission(building_storage_permission_states p, build
 
 void building_storage_cycle_partial_resource_state(int storage_id, resource_type resource_id, int reverse_order)
 {
-    resource_storage_entry *entry = &array_item(storages, storage_id)->storage.resource_state[resource_id];
+    resource_storage_entry *entry = &array_item_or_first(storages, storage_id)->storage.resource_state[resource_id];
 
     if (entry->state == BUILDING_STORAGE_STATE_NOT_ACCEPTING) {
         return; // not accepting is always MAX
@@ -356,7 +356,7 @@ int building_storage_accepts_storage(building *b, resource_type resource, int *u
 
 void building_storage_accept_none(int storage_id)
 {
-    data_storage *s = array_item(storages, storage_id);
+    data_storage *s = array_item_or_first(storages, storage_id);
     for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
         s->storage.resource_state[r].state = BUILDING_STORAGE_STATE_NOT_ACCEPTING;
     }
@@ -364,7 +364,7 @@ void building_storage_accept_none(int storage_id)
 
 void building_storage_accept_all(int storage_id)
 {
-    data_storage *s = array_item(storages, storage_id);
+    data_storage *s = array_item_or_first(storages, storage_id);
     for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
         s->storage.resource_state[r].state = BUILDING_STORAGE_STATE_ACCEPTING;
     }
@@ -372,7 +372,7 @@ void building_storage_accept_all(int storage_id)
 
 int building_storage_check_if_accepts_nothing(int storage_id)
 {
-    data_storage *s = array_item(storages, storage_id);
+    data_storage *s = array_item_or_first(storages, storage_id);
     for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
         if (s->storage.resource_state[r].state != BUILDING_STORAGE_STATE_NOT_ACCEPTING) {
             return 0;
@@ -547,7 +547,7 @@ void decode_legacy_storage_state(uint8_t legacy, resource_storage_entry *entry)
 void building_storage_save_state(buffer *buf)
 {
     int buf_size = 4 + storages.size * STORAGE_CURRENT_BUFFER_SIZE;
-    uint8_t *buf_data = malloc(buf_size);
+    uint8_t *buf_data = calloc(1, buf_size);
     buffer_init(buf, buf_data, buf_size);
     buffer_write_i32(buf, STORAGE_CURRENT_BUFFER_SIZE);
 
@@ -598,20 +598,24 @@ static int states_remap(int state)
     }
 }
 
+static int count_storages(const buffer *buf, int storage_buf_size)
+{
+    int total = (int) buffer_count_records(buf, storage_buf_size);
+    return total ? total : 1; // The first storage must always exist
+}
+
 void building_storage_load_state(buffer *buf, int version)
 {
     int storage_buf_size;
-    size_t buf_size = buf->size;
     int storages_to_load;
     int highest_id_in_use = 0;
 
     //  state + quantity stored separately
     if (version > SAVE_GAME_LAST_STORAGE_STATE_AND_QUANTITY_TOGETHER) {
         storage_buf_size = buffer_read_i32(buf);
-        buf_size -= 4;
 
         int num_resources = (storage_buf_size - STORAGE_STATIC_BUFFER_SIZE) / 2;
-        storages_to_load = (int) buf_size / storage_buf_size;
+        storages_to_load = count_storages(buf, storage_buf_size);
 
         if (!array_init(storages, STORAGE_ARRAY_SIZE_STEP, storage_create, storage_in_use) ||
             !array_expand(storages, storages_to_load)) {
@@ -632,6 +636,10 @@ void building_storage_load_state(buffer *buf, int version)
 
             for (int r = 0; r < num_resources; r++) {
                 int remapped = resource_remap(r);
+                if (remapped >= RESOURCE_MAX) {
+                    buffer_skip(buf, 2);
+                    continue;
+                }
                 s->storage.resource_state[remapped].state = buffer_read_u8(buf);
                 if (version <= SAVE_GAME_LAST_U16_GRIDS) {
                     s->storage.resource_state[remapped].state = states_remap(s->storage.resource_state[remapped].state);
@@ -658,13 +666,12 @@ void building_storage_load_state(buffer *buf, int version)
 
     if (includes_storage_size) { // Augustus 4.0 
         storage_buf_size = buffer_read_i32(buf);
-        buf_size -= 4;
         num_resources = storage_buf_size - STORAGE_STATIC_BUFFER_SIZE;
     } else {
         storage_buf_size = STORAGE_ORIGINAL_BUFFER_SIZE; //Julius and vanilla
     }
 
-    storages_to_load = (int) buf_size / storage_buf_size;
+    storages_to_load = count_storages(buf, storage_buf_size);
 
     if (!array_init(storages, STORAGE_ARRAY_SIZE_STEP, storage_create, storage_in_use) ||
         !array_expand(storages, storages_to_load)) {
@@ -686,7 +693,9 @@ void building_storage_load_state(buffer *buf, int version)
         for (int r = 0; r < num_resources; r++) {
             int remapped = resource_remap(r);
             uint8_t legacy = buffer_read_u8(buf);
-            decode_legacy_storage_state(legacy, &s->storage.resource_state[remapped]);
+            if (remapped < RESOURCE_MAX) {
+                decode_legacy_storage_state(legacy, &s->storage.resource_state[remapped]);
+            }
         }
 
         if (!includes_storage_size) {

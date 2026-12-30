@@ -398,7 +398,7 @@ void scenario_events_clear(void)
 
 scenario_event_t *scenario_event_get(int event_id)
 {
-    return array_item(scenario_events, event_id);
+    return array_item_or_first(scenario_events, event_id);
 }
 
 scenario_event_t *scenario_event_create(int repeat_min, int repeat_max, int max_repeats)
@@ -537,6 +537,9 @@ static void info_load_state(buffer *buf, int scenario_version)
 
     for (size_t i = 0; i < array_size; i++) {
         scenario_event_t *event = scenario_event_create(0, 0, 0);
+        if (!event) {
+            return;
+        }
         scenario_event_load_state(buf, event, scenario_version);
     }
 }
@@ -548,6 +551,11 @@ static void conditions_load_state_old_version(buffer *buf)
     for (size_t i = 0; i < total_conditions; i++) {
         buffer_skip(buf, 2); // Skip the link type
         int event_id = buffer_read_i32(buf);
+        if (event_id < 0 || (unsigned int) event_id >= scenario_events.size) {
+            log_error("Condition is linked to an unknown event:", 0, event_id);
+            buffer_skip(buf, sizeof(int16_t) + 5 * sizeof(int32_t));
+            continue;
+        }
         scenario_event_t *event = scenario_event_get(event_id);
         scenario_condition_group_t *group = array_item(event->condition_groups, 0);
         scenario_condition_t *condition;
@@ -561,12 +569,18 @@ static void load_link_condition_group(scenario_condition_group_t *condition_grou
     switch (link_type) {
         case LINK_TYPE_SCENARIO_EVENT:
         {
+            if (link_id < 0 || (unsigned int) link_id >= scenario_events.size) {
+                log_error("Condition group is linked to an unknown event:", 0, link_id);
+                array_clear(condition_group->conditions);
+                break;
+            }
             scenario_event_t *event = scenario_event_get(link_id);
             scenario_event_link_condition_group(event, condition_group);
         }
         break;
         default:
-            log_error("Unhandled condition link type. The game will probably crash.", 0, 0);
+            log_error("Unhandled condition link type:", 0, link_type);
+            array_clear(condition_group->conditions);
             break;
     }
 }
@@ -593,12 +607,16 @@ static void load_link_action(scenario_action_t *action, int link_type, int32_t l
     switch (link_type) {
         case LINK_TYPE_SCENARIO_EVENT:
         {
+            if (link_id < 0 || (unsigned int) link_id >= scenario_events.size) {
+                log_error("Action is linked to an unknown event:", 0, link_id);
+                break;
+            }
             scenario_event_t *event = scenario_event_get(link_id);
             scenario_event_link_action(event, action);
         }
         break;
         default:
-            log_error("Unhandled action link type. The game will probably crash.", 0, 0);
+            log_error("Unhandled action link type:", 0, link_type);
             break;
     }
 }
@@ -631,7 +649,7 @@ static void formulas_save_state(buffer *buf)
         + sizeof(int32_t)             // evaluation
         + sizeof(uint8_t) * 2         // is_static + is_error
         + sizeof(int32_t) * 2;        // min_evaluation + max_evaluation
-    buffer_init_dynamic_array(buf, scenario_formulas.size, struct_size);
+    buffer_init_dynamic_array(buf, scenario_formulas.size ? scenario_formulas.size - 1 : 0, struct_size);
 
     scenario_formula_t *formula;
 
@@ -665,7 +683,11 @@ static void formulas_load_state(buffer *buf)
 
         unsigned int id = buffer_read_u32(buf);
         if (id != formula->id) {
-            log_error("Formula ID mismatch during loading. Something has gone wrong.", 0, 0);
+            // Older versions saved one item too many, which is empty and has no ID
+            if (id || i + 1 != array_size) {
+                log_error("Formula ID mismatch during loading. Something has gone wrong.", 0, 0);
+            }
+            scenario_formulas.size--;
             return;
         }
 
@@ -684,7 +706,7 @@ static void texts_save_state(buffer *buf)
     int struct_size =
         sizeof(uint32_t)                              // id
         + sizeof(uint8_t) * MAX_SCENARIO_TEXT_LENGTH; // text
-    buffer_init_dynamic_array(buf, scenario_texts.size, struct_size);
+    buffer_init_dynamic_array(buf, scenario_texts.size ? scenario_texts.size - 1 : 0, struct_size);
 
     scenario_text_t *text;
 
@@ -713,7 +735,11 @@ static void texts_load_state(buffer *buf)
 
         unsigned int id = buffer_read_u32(buf);
         if (id != text->id) {
-            log_error("Text ID mismatch during loading. Something has gone wrong.", 0, 0);
+            // Older versions saved one item too many, which is empty and has no ID
+            if (id || i + 1 != array_size) {
+                log_error("Text ID mismatch during loading. Something has gone wrong.", 0, 0);
+            }
+            scenario_texts.size--;
             return;
         }
 
@@ -729,7 +755,7 @@ static void decisions_save_state(buffer *buf)
         + sizeof(uint8_t)                             // decision taken
         + sizeof(int32_t)                             // timer
         + sizeof(uint32_t) * DECISION_MAX;            // scenario_text_ids
-    buffer_init_dynamic_array(buf, scenario_decisions.size, struct_size);
+    buffer_init_dynamic_array(buf, scenario_decisions.size ? scenario_decisions.size - 1 : 0, struct_size);
 
     scenario_decision_t *decision;
 
@@ -762,7 +788,11 @@ static void decisions_load_state(buffer *buf)
 
         unsigned int id = buffer_read_u32(buf);
         if (id != decision->id) {
-            log_error("Decision ID mismatch during loading. Something has gone wrong.", 0, 0);
+            // Older versions saved one item too many, which is empty and has no ID
+            if (id || i + 1 != array_size) {
+                log_error("Decision ID mismatch during loading. Something has gone wrong.", 0, 0);
+            }
+            scenario_decisions.size--;
             return;
         }
 
